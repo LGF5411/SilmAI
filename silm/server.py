@@ -616,12 +616,51 @@ If the new message clearly asks for a different, unrelated picture, ignore the p
 EDIT = """You turn a request to change an existing picture into one instruction for an image editing model.
 Write in English only: short imperative sentences that say exactly what to change — remove, add, replace, move, recolour, change the light or the background. At most 50 words.
 Be literal and keep every concrete detail of the request. Then add what must stay the same, for example: "Keep the phone, its shape, colour and position unchanged."
+The result must still look like a real photograph that matches the light of the original: never ask for 8k, HDR, cinematic, hyper-realistic, render or 3D.
 You may get the previous request and the description of the picture as context: use them only to understand what is in the picture.
 Answer with the instruction only: no quotes, no explanations, no line breaks."""
 SCENE = """
 
 IMPORTANT — the main object comes from the user's own photo and will be pasted, unchanged, in the centre of the picture afterwards.
 Describe ONLY the scene behind and around it: place, landscape, sky, light, colours, mood, style. Never mention the object itself or any similar object (no phone, product, device, bottle or box), no people holding things, no frames or screens. Ask for calm, uncluttered space in the centre of the frame and a clear horizon or depth behind it."""
+
+
+# Слова, от которых фото превращается в рендер: Дизайнер иногда пишет их вопреки правилам — убираем сами,
+# если человек не просил 3D, иллюстрацию или другой не фото-стиль.
+STYLE_ASKED = re.compile(r"3\s*[dд]\b|рендер|визуализац|иллюстрац|рисун[ок]|мульт|аниме|акварел|маслом|эскиз|скетч|вектор|изометр|пиксель-арт|"
+                         r"cartoon|illustrat|\brender|anime|drawing|painting|sketch|vector|low[- ]?poly|isometric|pixel art", re.I)
+RENDER_WORDS = [
+    (r"\b(?:realistic\s+)?3d\s+(?:architectural\s+)?(?:visuali[sz]ation|render(?:ing)?|model(?:ing)?|image|scene)\b", "photograph"),
+    (r"\barchitectural\s+(?:visuali[sz]ation|render(?:ing)?|projection)\b", "architectural photograph"),
+    (r"\b(?:octane|unreal engine|v-?ray|corona|blender)(?:\s+render(?:ing)?)?\b", ""),
+    (r"\b(?:cgi|cg)\b", ""),
+    (r"\b(?:ultra|hyper)[- ]?(?:realistic|realism|detailed|real)\b", ""),
+    (r"\bphoto[- ]?realis(?:tic|m)(?:\s+style)?\b", ""),
+    (r"\b(?:4|8|16)\s?k(?:\s+(?:resolution|uhd|quality))?\b", ""),
+    (r"\b(?:uhd|hdr)\b", ""),
+    (r"\b(?:masterpiece|best quality|high[- ]quality|highly detailed|ultra detailed|intricate details|award[- ]winning|stunning|breathtaking|epic)\b", ""),
+    (r"\bcinematic\s+light(?:ing)?\b", "natural light"),
+    (r"\bcinematic(?:\s+(?:atmosphere|look|shot|composition|mood|style))?\b", ""),
+]
+
+
+def photo_prompt(text, request="", edit=False):
+    """Убрать «рендерные» слова; обычное описание (не правку) начать как фотографию."""
+    if not text or STYLE_ASKED.search(request or ""):
+        return text
+    s = text
+    for pat, rep in RENDER_WORDS:
+        s = re.sub(pat, rep, s, flags=re.I)
+    s = re.sub(r"\b(photograph(?:y)?)(?:\s+\1)+\b", r"\1", s, flags=re.I)
+    s = re.sub(r"\s+([,.;])", r"\1", s)
+    for _ in range(3):
+        s = re.sub(r"([,;])\s*[,;]", r"\1", s)
+        s = re.sub(r",\s*\.", ".", s)
+    s = re.sub(r"\b(?:a|an|the|and|with)\s*(?=[,.;]|$)", "", s, flags=re.I)
+    s = re.sub(r"\s{2,}", " ", s).strip(" ,;")
+    if not edit and not re.search(r"\bphoto", s, re.I):
+        s = "A real photograph. " + s
+    return s or text
 
 
 def translate(text, cfg, prev=None, scene=False, edit=False):
@@ -741,6 +780,7 @@ def api_image():
                 log.exception("Не вырезался предмет")
                 yield line(t="error", d=f"Не получилось вырезать предмет: {e}")
                 return
+        final = photo_prompt(final, prompt, edit=edit is not None)
         if want_cut and not ("plain" in final.lower() and "background" in final.lower()):
             final = final.rstrip(" .,") + ", isolated on a plain light grey seamless studio background"
         yield line(t="prompt", d=final)
@@ -757,6 +797,7 @@ def api_image():
             def work():
                 try:
                     info = images.generate(mid, final, ratio, paths.FILES / name, events.put, IMAGE_CANCEL, seed,
+                                           negative=images.NEGATIVE if STYLE_ASKED.search(prompt) else images.PHOTO_NEGATIVE,
                                            size=images.gen_size(*target) if target else None, count=count,
                                            init=None if scene else init, strength=strength,
                                            refs=[edit] if edit is not None else ())
@@ -1039,7 +1080,7 @@ def api_image_check():
         except ValueError:
             return jsonify(error="Дизайнер ответил не по форме — попробуйте ещё раз", raw=raw[:400]), 502
         problems = [str(x).strip() for x in (data.get("problems") or []) if str(x).strip()][:6]
-        fixed = str(data.get("prompt") or "").strip()
+        fixed = photo_prompt(str(data.get("prompt") or "").strip(), body.get("request") or "")
         return jsonify(ok=bool(data.get("ok")) and not problems, problems=problems, prompt=fixed)
     except Exception as e:  # noqa: BLE001
         log.exception("Проверка картинки упала")

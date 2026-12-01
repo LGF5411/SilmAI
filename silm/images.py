@@ -134,6 +134,8 @@ UPSCALER = {
 }
 STRENGTH = {"close": 0.45, "mid": 0.65, "free": 0.8}  # насколько можно уйти от картинки-образца
 NEGATIVE = "blurry, low quality, jpeg artifacts, distorted, deformed, watermark, signature, text, logo"
+# для фото (SDXL): отвести от «рендера»; Z-Image Turbo и Editor при cfg 1 отрицательное описание не читают
+PHOTO_NEGATIVE = NEGATIVE + ", 3d render, cgi, illustration, cartoon, painting, plastic, wax, oversaturated, hdr"
 PROGRESS = re.compile(r"(\d+)/(\d+)\s*-\s*[\d.]+\s*(it/s|s/it|MB/s|GB/s)")
 ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 CUSTOM_EXT = (".safetensors", ".gguf", ".ckpt")
