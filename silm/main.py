@@ -5,7 +5,7 @@ import threading
 import time
 import webbrowser
 
-from . import APP_NAME, __version__, images, logs, ollama, paths, server
+from . import APP_NAME, __version__, images, logs, ollama, paths, server, storage
 
 log = logging.getLogger("silm")
 BROWSER_IDLE = 180  # в режиме браузера: закрыться, если вкладку закрыли
@@ -49,6 +49,7 @@ def main(argv=None):
         from . import selftest
         return selftest.run(argv)
 
+    storage.apply_env()
     srv = server.start()
     url = f"{srv.url}/?t={server.TOKEN}"
     threading.Thread(target=ollama.ensure_running, daemon=True, name="ollama-start").start()

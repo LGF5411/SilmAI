@@ -105,14 +105,15 @@ def engine_status():
 
 
 def install_engine(task):
-    paths.TMP.mkdir(parents=True, exist_ok=True)
+    tmp = paths.MODELS_DIR / "tmp" if paths.MODELS_DIR else paths.TMP  # архив ≈ 1 ГБ — на тот же диск, что и модели
+    tmp.mkdir(parents=True, exist_ok=True)
     urls = [ENGINE_BASE + f for f in ENGINE_FILES]
     sizes = [remote_size(u) for u in urls]
     total = sum(sizes) if all(sizes) else ENGINE_SIZE
     base = 0
     zips = []
     for url, name, size in zip(urls, ENGINE_FILES, sizes):
-        dest = paths.TMP / name
+        dest = tmp / name
         if not (dest.exists() and size and dest.stat().st_size == size):
             task.progress(base, total, f"Скачиваю {name}")
             download(url, dest, task, base, total)

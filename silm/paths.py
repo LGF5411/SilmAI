@@ -38,9 +38,6 @@ def _home():
 HOME = _home()
 CHATS = HOME / "chats"
 FILES = HOME / "files"
-ENGINE = HOME / "engine" / "sd"
-IMAGE_MODELS = HOME / "models" / "image"
-CUTOUT = HOME / "models" / "cutout"
 DATASET = HOME / "dataset"
 DATASET_IMAGES = DATASET / "images"
 PROMPTS = HOME / "prompts"
@@ -49,11 +46,40 @@ SKILLS = HOME / "skills"
 TMP = HOME / "tmp"
 LOG = HOME / "silm.log"
 SETTINGS = HOME / "settings.json"
+STORAGE = HOME / "storage.json"  # своя папка моделей (например, D:\\SilmAI) — меняет только перенос в storage.py
+MODELS_DIR = None
+ENGINE = IMAGE_MODELS = CUTOUT = None
+
+
+def apply_models_dir(root):
+    """Куда смотрят движок и модели: своя папка (D:\\SilmAI → engine\\sd, image, cutout) или папка данных."""
+    global MODELS_DIR, ENGINE, IMAGE_MODELS, CUTOUT
+    MODELS_DIR = Path(root) if root else None
+    if MODELS_DIR:
+        ENGINE, IMAGE_MODELS, CUTOUT = MODELS_DIR / "engine" / "sd", MODELS_DIR / "image", MODELS_DIR / "cutout"
+    else:
+        ENGINE, IMAGE_MODELS, CUTOUT = HOME / "engine" / "sd", HOME / "models" / "image", HOME / "models" / "cutout"
+
+
+def _saved_models_dir():
+    try:
+        import json
+        return json.loads(STORAGE.read_text("utf-8")).get("models_dir") or None
+    except (OSError, ValueError):
+        return None
+
+
+apply_models_dir(_saved_models_dir())
 
 
 def ensure():
-    for d in (CHATS, FILES, ENGINE, IMAGE_MODELS, CUTOUT, DATASET_IMAGES, PROMPTS, PROJECTS, SKILLS, TMP):
+    for d in (CHATS, FILES, DATASET_IMAGES, PROMPTS, PROJECTS, SKILLS, TMP):
         d.mkdir(parents=True, exist_ok=True)
+    for d in (ENGINE, IMAGE_MODELS, CUTOUT):  # своя папка моделей может быть на отключённом диске — не падаем
+        try:
+            d.mkdir(parents=True, exist_ok=True)
+        except OSError:
+            pass
 
 
 def clean_tmp(max_age=3600):

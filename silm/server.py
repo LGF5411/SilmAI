@@ -16,7 +16,7 @@ import webbrowser
 from flask import Flask, Response, jsonify, request, send_from_directory
 from werkzeug.serving import make_server
 
-from . import APP_NAME, REPO, __version__, cutout, images, ollama, paths, render, settings, tasks
+from . import APP_NAME, REPO, __version__, cutout, images, ollama, paths, render, settings, storage, tasks
 
 log = logging.getLogger("silm.server")
 TOKEN = secrets.token_urlsafe(18)
@@ -151,10 +151,25 @@ def ollama_delete():
 
 # ---------- фоновые задачи ----------
 
+def moving():
+    return any(t["kind"] == "move" and t["state"] == "running" for t in tasks.listing())
+
+
 @app.post("/api/tasks/start")
 def task_start():
     body = request.json or {}
     kind = body.get("kind")
+    if moving():
+        return jsonify(error="Идёт перенос моделей — дождитесь его"), 409
+    if kind == "move_models":
+        target = (body.get("path") or "").strip()
+        why = storage.busy_reason([t for t in tasks.listing() if t["state"] == "running"], gpu_lock.locked())
+        if why:
+            return jsonify(error=why), 409
+        if not target:
+            return jsonify(error="Не выбрана папка"), 400
+        t = tasks.start("move", "move", "Перенос моделей", lambda task: storage.move(task, target, bool(body.get("ollama", True))))
+        return jsonify(t.public())
     if kind == "pull":
         name = body.get("name", "")
         if not re.fullmatch(r"[\w.:/-]{1,120}", name):
@@ -244,6 +259,38 @@ def save_as():
 
 
 # ---------- вложения и снимки ----------
+
+@app.get("/api/storage")
+def api_storage():
+    return jsonify(storage.status(fresh=request.args.get("fresh") == "1"))
+
+
+@app.post("/api/pick-folder")
+def pick_folder():
+    """Окно выбора папки (в программе); в браузере путь вписывают руками."""
+    if WINDOW is None:
+        return jsonify(error="Только в окне программы"), 400
+    import webview
+    kind = getattr(getattr(webview, "FileDialog", None), "FOLDER", None) or webview.FOLDER_DIALOG
+    picked = WINDOW.create_file_dialog(kind)
+    if isinstance(picked, (list, tuple)):
+        picked = picked[0] if picked else None
+    if not picked:
+        return jsonify(path=None)
+    return jsonify(path=str(picked), target=str(storage.target_for(picked)))
+
+
+@app.post("/api/storage/target")
+def storage_target():
+    """Во что превратится выбранный путь (D:\\ → D:\\SilmAI) и сколько там свободно."""
+    raw = ((request.json or {}).get("path") or "").strip()
+    if not raw:
+        return jsonify(error="Пустой путь"), 400
+    t = storage.target_for(raw)
+    if not t.is_absolute():
+        return jsonify(error="Нужен полный путь, например D:\\SilmAI"), 400
+    return jsonify(target=str(t), free=storage._free(t), drive=t.anchor)
+
 
 @app.post("/api/upload")
 def upload():
@@ -422,6 +469,9 @@ def chat():
     cfg = settings.load()
 
     def gen():
+        if moving():
+            yield line(t="error", d="Идёт перенос моделей на другой диск — дождитесь его")
+            return
         if not ollama.version():
             yield line(t="status", d="Запускаю Ollama…")
             if not ollama.ensure_running():
@@ -501,6 +551,9 @@ def api_image():
     IMAGE_CANCEL.clear()
 
     def gen():
+        if moving():
+            yield line(t="error", d="Идёт перенос моделей на другой диск — дождитесь его")
+            return
         if not images.engine_status()["installed"]:
             yield line(t="error", d="Движок картинок не установлен — откройте настройки и нажмите «Установить».")
             return

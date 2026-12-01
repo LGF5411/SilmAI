@@ -3,7 +3,7 @@
 > Для Claude: сначала «Сейчас» и всё до «Закладок», журнал — по задаче. После каждой правки, попытки фикса и проверки добавь строку в «Журнал» и разнеси важное по разделам. Метки: !! критично, ! важно. Ответы Андрию — по-русски.
 
 ## Сейчас · обновлено 2026-12-01
-- Этап: **v0.4.0 выпущена** — https://github.com/LGF5411/SilmAI/releases/tag/v0.4.0 (SilmAI.exe 48 МБ): Z-Image Turbo, «Убрать фон», переводчик без отрицаний. Дальше: Андрий пробует Z-Image (≈ 10 ГБ) и вырезание у себя → правки. Обучение LoRA — потом, на его картинках. Репо пока Public — он собирался закрыть
+- Этап: **v0.4.1** — перенос моделей на другой диск (Андрий 01.12: «модели качаются на C, нужно на D — там SSD быстрее и места больше»). Дальше: он переносит модели на D:, пробует Z-Image и вырезание → правки. Обучение LoRA — потом. Репо пока Public — он собирался закрыть
 - Что: личная Windows-программа Андрия с двумя локальными ИИ — «Дизайнер» (критика скриншотов + вёрстка, Ollama) и «Картинки» (SDXL на stable-diffusion.cpp); без облачных API; «Проекты» и «Навыки»; дальше — дообучение на его примерах
 - Стек и где лежит: Python 3.12 (Flask на 127.0.0.1 + pywebview/WebView2), интерфейс — один `static/index.html` + `static/fonts`; PyInstaller onefile → `SilmAI.exe` (~25 МБ); данные — `%LOCALAPPDATA%\SilmAI`
 - Готово: вид по макету Андрия (пастельный градиент, поле-капсула по центру, «Модель … ↓» под полем); Проекты (правила проекта → в системный промпт); Навыки (свои + встроенные правила, «в новых чатах»); Модели (Ollama, движок ≈ 1 ГБ, SDXL ≈ 7,3 ГБ — с остановкой и докачкой); картинки по шагам; «Проверить и исправить» — снимок через Edge (CDP); «В обучение» → `dataset/designer.jsonl` (с проектом и навыками); самопроверка exe (вкл. шрифты)
@@ -30,6 +30,8 @@
 - ! Z-Image Turbo (Apache 2.0): `z_image_turbo-Q8_0.gguf` (leejet) + `Qwen3-4B-Instruct-2507-Q6_K.gguf` (unsloth) + `ae.safetensors` (Comfy-Org/z_image_turbo — у FLUX.1-schnell файл закрыт входом), ключи `--diffusion-model --llm --vae --offload-to-cpu`, 8 шагов, cfg 1, без negative и sampler (по docs/models/z_image.md движка b3319c0)
 - ! Удаление фона — IS-Net general-use (Apache 2.0, ONNX из релизов rembg, 179 МБ) через onnxruntime на процессоре; края — refine_foreground (blur fusion); маска — растяжка 0,05…0,9. Слова «без фона/прозрачн/вырез/transparent…» (`cutout.WANTS_CUT`) → к описанию «isolated on a plain light grey seamless studio background» и вырезание сразу после рисования
 - ! Переводчик (prompts/image.txt): только то, что видно, никаких «no/without»; «без фона» → предмет на ровном светлом фоне
+- !! Своя папка моделей: `storage.json` в папке данных (`models_dir`), раскладка `<папка>\engine\sd`, `image`, `cutout`, `ollama`, `tmp`; меняет только перенос (`storage.move`): копия → сверка размеров → переключение (`paths.apply_models_dir`) → удаление старого; при ошибке новая папка чистится. Выбрали «D:\» → кладём в «D:\SilmAI»
+- ! Модели Ollama переносятся туда же: Ollama останавливается (своя + из трея через taskkill), папка копируется, `OLLAMA_MODELS` — у процесса и в переменных пользователя (HKCU\Environment + WM_SETTINGCHANGE), затем SilmAI запускает `ollama serve` заново
 - ! Интерфейс: без «таблеток» и лишних рамок (кнопки «Изменить» — тихие), сдержанные шрифты (13–15 px, заголовки 16–23), значения с иконками (видит/не видит картинки, размышляет, размер); узкая колонка — короче подсказка в поле, без слова «Модель» (container query)
 - ! Создание дизайна = HTML-код + рендер + снимок + критика той же моделью (цикл)
 
@@ -68,6 +70,7 @@
 - правила по умолчанию → `prompts/designer.txt`, `critique.txt` ({width}), `image.txt`; настройки → `silm/settings.py`; пути → `silm/paths.py`; самопроверка → `silm/selftest.py`
 - интерфейс → `static/index.html`: фон `.bg`/`.veil`, знак `.mark`; renderSide, renderUnder + menuHtml (модель, проект, навыки), noticeHtml, setMode/flip (главная ↔ разговор), go/renderPage → renderProjects, renderSkills (BUILTIN), renderModels; sendChat, sendImage, critique, openTrain, fitPreview
 - сборка → `silm.spec`, `.github/workflows/build.yml`, иконка `tools/make_icon.py` → `assets/`
+- папка моделей и перенос → `silm/storage.py` (status, move, stop_ollama, target_for), `paths.apply_models_dir`; в index.html — storageHtml, loadStorage, moveTarget, `data-move-*`
 - удаление фона → `silm/cutout.py` (MODEL, WANTS_CUT, cut, refine_foreground); в server.py — cut_file, /api/cutout, автовырезание в api_image; в index.html — cutImage, cutNeedHtml, `data-act=cut|cutview`
 - проверки → `tests/`: fake_ollama.py (лог с system), fake_sd_cli.py (пишет ключи в /tmp/fake-sd-args.log, «plain background» → ёлка на светлом фоне), mirror.py, dev_server.py, ui_flow.py
 
@@ -81,6 +84,10 @@ SILM_HOME=/tmp/x python run.py --selftest                      # то же, чт
 ```
 
 ## Журнал (новое сверху)
+- 2026-12-01 тест ✓ v0.4.1: ui_flow 41/41 (перенос в /tmp/silm-d: файлы на новом месте, старые удалены, storage.json, после переноса рисование и вырезание работают); `--selftest` 5/5. Не проверено на Windows: окно выбора папки, taskkill Ollama, OLLAMA_MODELS в реестре
+- 2026-12-01 фикс ✓ декоратор `/api/tasks/start` оказался над новой `moving()` → маршрут возвращал bool → вернул на место
+- 2026-12-01 ! изм v0.4.1: `silm/storage.py` (status, move, OLLAMA_MODELS), paths.apply_models_dir + storage.json, /api/storage, /api/pick-folder, /api/storage/target, задача move_models; блок «Где хранятся модели» на странице «Модели»; во время переноса чат и картинки ждут
+- 2026-12-01 ! отзыв: «модели скачиваются на диск C, а нужно на D — там SSD быстрее и места больше»
 - 2026-12-01 ! тест ✓ сборка v0.4.0 на Windows 7/7 (cutout-runtime: onnxruntime 1.32, numpy 2.5.5); выпуск v0.4.0 создан, exe 48 МБ
 - 2026-12-01 тест ✓ v0.4: ui_flow 36/36 (вырезание: кнопка → скачать → прозрачный PNG; «без фона» → светлый фон + вырезание, угол α=0, центр α=255; Z-Image: 3 файла, ключи движка); `--selftest` 5/5 с настоящей сессией ONNX; PyInstaller Linux 58,7 МБ
 - 2026-12-01 фикс ✓ страница («Модели», «Проекты») при открытом предпросмотре сжималась в среднюю колонку → `body.in-page` — две колонки

@@ -231,7 +231,37 @@ with sync_playwright() as p:
                           const pane = document.querySelector('#page'); pane.scrollTop = el.offsetTop - 120; }""")
     time.sleep(0.3)
     pg.screenshot(path=f"{OUT}/21-models-images.png")
+
+    # --- перенос моделей на другой диск (здесь — в /tmp/silm-d): копия, переключение, удаление старых
+    import shutil as _sh
+    _sh.rmtree("/tmp/silm-d", ignore_errors=True)
+    pg.evaluate("document.querySelector('#page').scrollTop = 0")
+    pg.wait_for_selector("[data-move-pick]", timeout=15000)
+    pg.click("[data-move-pick]")
+    pg.fill("#movePath", "/tmp/silm-d")
+    pg.press("#movePath", "Tab")
+    pg.wait_for_function("document.querySelector('#pageCol').innerText.includes('/tmp/silm-d/SilmAI')")
+    pg.click("[data-move-ollama]")  # Ollama здесь — имитация, её не трогаем
+    time.sleep(0.3)
+    pg.screenshot(path=f"{OUT}/22-move-confirm.png")
+    pg.click("[data-move-go]")
+    pg.wait_for_function("S.storage && S.storage.custom && S.storage.root === '/tmp/silm-d/SilmAI'", timeout=60000)
+    new = "/tmp/silm-d/SilmAI"
+    ok("модели перенесены в новую папку", os.path.exists(f"{new}/image/sdxl/sd_xl_base_1.0.safetensors")
+       and os.path.exists(f"{new}/image/zimage/z_image_turbo-Q8_0.gguf") and os.path.exists(f"{new}/cutout/isnet-general-use.onnx")
+       and os.path.exists(f"{new}/engine/sd/sd-cli"))
+    ok("старые копии удалены", not os.path.exists(f"{HOME}/models/image/sdxl") and not os.path.exists(f"{HOME}/engine/sd/sd-cli"))
+    ok("папка запомнена", json.load(open(f"{HOME}/storage.json"))["models_dir"] == new)
+    ok("после переноса всё на месте", pg.evaluate("S.st.images.engine.installed && S.st.images.models.every(m => m.installed) && S.st.cutout.installed"))
+    time.sleep(0.3)
+    pg.screenshot(path=f"{OUT}/23-moved.png")
     pg.click(".chat-row >> nth=0")
+    pg.click("[data-menu=model]")
+    pg.click("[data-image-model='sdxl']")
+    pg.fill("#input", "Чашка без фона")
+    pg.keyboard.press("Enter")
+    pg.wait_for_function("!document.querySelector('#msgs .gen') && document.querySelectorAll('img.result.cut').length >= 2", timeout=60000)
+    ok("рисование и вырезание работают из новой папки", True)
 
     # --- широкий экран
     pg.set_viewport_size({"width": 1920, "height": 1080})

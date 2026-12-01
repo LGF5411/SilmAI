@@ -274,6 +274,11 @@ textarea.field.short{min-height:110px}
 .name-in:hover,.name-in:focus{border-bottom-color:var(--line)}
 .edit{display:grid;gap:9px}
 .edit .note{margin:0;font-size:12.5px;color:var(--muted)}
+.edit.move{padding:4px 0 14px 32px}
+.edit.move .note{font-size:13px;color:var(--ink2)}
+.edit.move .opt{border-top:0;padding:6px 0}
+p.bad{color:var(--warn);display:flex;gap:6px;align-items:center;font-size:13px;margin:6px 0 0}
+p.bad svg{width:14px;height:14px}
 .edit .acts{display:flex;gap:8px;align-items:center;justify-content:flex-start!important}
 .pull{display:flex;gap:8px;padding:12px 0 4px;border-top:1px solid var(--line2)}
 .opt{display:flex;gap:11px;align-items:flex-start;padding:13px 0;border-top:1px solid var(--line2);width:100%;text-align:left}
@@ -406,7 +411,7 @@ const BUILTIN = [
 ];
 const S = {st: null, prompts: null, chats: [], projects: [], skills: [], chat: null, busy: false, status: '', prog: null, abort: null,
   pending: [], preview: null, vp: 'desktop', ratio: '1:1', view: 'chat', proj: null, edit: null, think: new Set(), confirm: null, menu: null,
-  cutting: null, pendingCut: null};
+  cutting: null, pendingCut: null, storage: null, move: null, wasMoving: false};
 
 /* ---------- данные ---------- */
 const models = () => S.st?.ollama.models || [];
@@ -718,6 +723,7 @@ function go(view) {
     if (view !== 'projects') S.proj = null;
     document.body.classList.add('in-page'); document.body.classList.remove('home', 'talk');
     renderPage(); renderSide();
+    if (view === 'models') loadStorage();
   }
   schedule(0);
 }
@@ -778,6 +784,7 @@ function renderSkills() {
 function renderModels() {
   const st = S.st, o = st.ollama, set = st.settings, im = st.images, eng = im.engine, te = taskFor('engine');
   let h = `<div class="p-top"><h1>Модели</h1></div><p class="lead">Всё работает на вашей видеокарте, без интернета и облака. Модели скачиваются один раз; скачивание можно остановить — оно продолжится с того же места.</p>`;
+  h += storageHtml();
   h += `<div class="sec"><h2>${ico('eye')}Дизайнер</h2><p class="lead">Языковая модель со зрением: разбирает скриншоты и верстает. Работает через Ollama.</p>`;
   h += `<div class="row">${ico('chip', o.running ? 'ok' : 'off')}<div class="what"><b>Ollama</b><p>${o.running ? `работает · версия ${esc(o.version)}` : o.installed ? 'установлена, запускаю…' : 'не установлена — без неё Дизайнер не работает'}</p></div>`
     + `<div class="acts">${o.installed ? (o.running ? '' : `<button class="btn" data-ollama-start>${ico('play')}Запустить</button>`) : `<button class="btn primary" data-url="https://ollama.com/download">${ico('ext')}Скачать Ollama</button>`}</div></div>`;
@@ -825,13 +832,47 @@ function renderModels() {
     + `<div class="row">${ico('eye')}<div class="what"><b>SilmAI ${esc(st.version)}</b><p>Новые версии собираются на GitHub.</p></div><div class="acts"><button class="btn quiet" data-url="https://github.com/${esc(st.repo)}/releases">${ico('ext')}Версии</button></div></div>`
     + `<div class="row">${ico('folder')}<div class="what"><b>Папка данных</b><p class="path">${esc(st.home)}</p><p>Чаты, проекты, навыки, модели, движок, примеры для обучения и журнал silm.log.</p></div><div class="acts"><button class="btn quiet" data-folder="home">${ico('folder')}Открыть</button></div></div>`
     + `<div class="row">${ico(st.browser ? 'globe' : 'warn', st.browser ? '' : 'off')}<div class="what"><b>Браузер для снимков</b><p class="path">${esc(st.browser || 'не найден — для «Проверить и исправить» нужен Edge или Chrome')}</p></div><div></div></div></div>`;
-  const keep = document.activeElement && document.activeElement.id === 'pullName' ? $('#pullName').value : null;
+  const ae = document.activeElement, keepId = ae && ['pullName', 'movePath'].includes(ae.id) ? ae.id : null, keep = keepId ? ae.value : null;
   $('#pageCol').innerHTML = h;
+  if (keepId && $('#' + keepId)) { $('#' + keepId).value = keep; $('#' + keepId).focus(); }
+  const mp = $('#movePath');
+  if (mp) mp.onchange = () => moveTarget(mp.value.trim());
   const f = $('#pullForm');
   if (f) {
-    if (keep !== null) { $('#pullName').value = keep; $('#pullName').focus(); }
     f.onsubmit = e => { e.preventDefault(); const n = $('#pullName').value.trim(); if (n) { startTask({kind: 'pull', name: n}); $('#pullName').value = ''; } };
   }
+}
+function storageHtml() {
+  const sto = S.storage, tm = taskFor('move'), mrun = tm && tm.state === 'running';
+  let h = `<div class="sec"><h2>${ico('disk')}Где хранятся модели</h2>`;
+  if (!sto) return h + `<div class="row">${ico('disk')}<div class="what"><p>Считаю место на дисках…</p></div><div></div></div></div>`;
+  const other = sto.ollama_drive.toLowerCase() !== sto.drive.toLowerCase();
+  h += `<div class="row">${ico('folder')}<div class="what"><b>${sto.custom ? 'Своя папка' : 'Папка программы'}</b><p class="path">${esc(sto.root)}</p>`
+    + `<div class="facts"><span>${ico('img')}SilmAI · ${size(sto.silm) || '0 МБ'}</span><span>${ico('eye')}Ollama · ${size(sto.ollama) || '0 МБ'}${other ? ` на ${esc(sto.ollama_drive)}` : ''}</span>`
+    + (sto.free != null ? `<span>${ico('disk')}свободно на ${esc(sto.drive)} ${size(sto.free)}</span>` : '') + `</div>`
+    + (sto.available ? '' : `<p class="bad">${ico('warn')}Папка недоступна — подключите диск или перенесите модели заново</p>`)
+    + `</div><div class="acts">${mrun || S.move ? '' : `<button class="btn" data-move-pick>${ico('folder')}Перенести…</button>`}</div>${taskHtml(tm)}</div>`;
+  if (S.move && !mrun) {
+    const m = S.move, bytes = sto.silm + (m.ollama ? sto.ollama : 0);
+    h += `<div class="edit move">`
+      + (S.st.desktop ? '' : `<input class="field" id="movePath" value="${esc(m.path || '')}" placeholder="Папка на другом диске, например D:\\SilmAI" spellcheck="false">`)
+      + (m.target ? `<p class="note">Перенесу ${size(bytes) || 'модели'} в <b>${esc(m.target)}</b>${m.free != null ? ` · там свободно ${size(m.free)}` : ''}. ${m.ollama ? 'Ollama на время остановится. ' : ''}Старые копии удалятся только после проверки новых.</p>` : '')
+      + `<button class="opt ${m.ollama ? 'on' : ''}" data-move-ollama><span class="box2">${ico('check')}</span><span><b style="font-weight:500">И модели Дизайнера (Ollama) · ${size(sto.ollama) || '0 МБ'}</b><p>Сейчас: ${esc(sto.ollama_dir)}. SilmAI сама пропишет Ollama новую папку.</p></span></button>`
+      + `<div class="acts"><button class="btn primary" data-move-go ${m.target ? '' : 'disabled'}>${ico('check')}Перенести</button><button class="btn quiet" data-move-cancel>Отмена</button></div></div>`;
+  }
+  return h + `</div>`;
+}
+async function loadStorage() {
+  try { S.storage = await get('/api/storage?fresh=1'); } catch { return; }
+  if (S.view === 'models') renderModels();
+}
+async function moveTarget(path) {
+  if (!path) { S.move.target = null; return renderModels(); }
+  const r = await post('/api/storage/target', {path});
+  if (!S.move) return;
+  S.move.path = path;
+  if (r.error) { S.move.target = null; toast(r.error); } else { S.move.target = r.target; S.move.free = r.free; }
+  renderModels();
 }
 function optHtml(key, title, note) {
   const on = !!S.st.settings[key];
@@ -842,6 +883,9 @@ function optHtml(key, title, note) {
 let pollTimer = null;
 async function refresh() {
   try { S.st = await get('/api/state'); } catch { return; }
+  const mv = taskFor('move'), moving = !!(mv && mv.state === 'running');
+  if (S.wasMoving && !moving) loadStorage();
+  S.wasMoving = moving;
   renderSide();
   if (S.view === 'models') renderModels();
   else if (S.view === 'chat' && S.chat) {
@@ -1055,7 +1099,7 @@ document.addEventListener('keydown', e => {
 });
 
 document.addEventListener('click', async e => {
-  const t = e.target.closest('[data-go],[data-menu],[data-model],[data-image-model],[data-cut-install],[data-set-project],[data-toggle-skill],[data-chat],[data-del],[data-act],[data-zoom],[data-unpin],[data-ratio],[data-vp],[data-setting],[data-task],[data-pull],[data-cancel],[data-url],[data-folder],[data-main-model],[data-main-image],[data-ollama-del],[data-ollama-start],[data-install-images],[data-new-project],[data-open-project],[data-save-project],[data-del-project],[data-new-in],[data-new-skill],[data-edit],[data-save-skill],[data-reset-skill],[data-del-skill],[data-skill-default],.zoom,#send,#attach');
+  const t = e.target.closest('[data-move-pick],[data-move-ollama],[data-move-go],[data-move-cancel],[data-go],[data-menu],[data-model],[data-image-model],[data-cut-install],[data-set-project],[data-toggle-skill],[data-chat],[data-del],[data-act],[data-zoom],[data-unpin],[data-ratio],[data-vp],[data-setting],[data-task],[data-pull],[data-cancel],[data-url],[data-folder],[data-main-model],[data-main-image],[data-ollama-del],[data-ollama-start],[data-install-images],[data-new-project],[data-open-project],[data-save-project],[data-del-project],[data-new-in],[data-new-skill],[data-edit],[data-save-skill],[data-reset-skill],[data-del-skill],[data-skill-default],.zoom,#send,#attach');
   if (S.menu && !e.target.closest('.menu') && !(t && t.dataset.menu)) { S.menu = null; renderUnder(); }
   if (!t) return;
   const d = t.dataset;
@@ -1064,6 +1108,22 @@ document.addEventListener('click', async e => {
   if (t.id === 'attach') return $('#file').click();
   if (d.go) { if (d.go === 'new') return !S.busy && newChat(); return go(d.go); }
   if (d.menu) { S.menu = S.menu === d.menu ? null : d.menu; return renderUnder(); }
+  if (d.movePick !== undefined) {
+    S.move = {path: '', target: null, free: null, ollama: true};
+    if (S.st.desktop) {
+      const r = await post('/api/pick-folder');
+      if (!r.path) { S.move = null; return renderModels(); }
+      return moveTarget(r.path);
+    }
+    renderModels(); $('#movePath')?.focus(); return;
+  }
+  if (d.moveOllama !== undefined) { S.move.ollama = !S.move.ollama; return renderModels(); }
+  if (d.moveCancel !== undefined) { S.move = null; return renderModels(); }
+  if (d.moveGo !== undefined) {
+    const m = S.move; if (!m || !m.target) return;
+    S.move = null; S.wasMoving = true;
+    return startTask({kind: 'move_models', path: m.target, ollama: m.ollama});
+  }
   if (d.imageModel) {
     if (S.busy) return;
     S.chat.model = IMG; S.menu = null; S.pending = [];
