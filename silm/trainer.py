@@ -490,6 +490,36 @@ def prepare(task, name, folder, trigger, designer_model):
 
 # ---------- обучение ----------
 
+# Правки в нашей копии AI Toolkit (накладываются перед каждым обучением, повторно — без вреда).
+# Кэш подписей: тулкит кодирует по 16 подписей за раз без no_grad — на RTX 4070 это заняло 12–26 ГБ и упало
+# даже с полной выгрузкой модели. По одной подписи и без графа градиентов — сотни мегабайт.
+PATCHES = [("toolkit/dataloader_mixins.py", [
+    ("TEXT_EMBED_CACHE_BATCH = 16", "TEXT_EMBED_CACHE_BATCH = 1"),
+    ("                    embeds = self.sd.encode_prompt([c for _, c in chunk])\n",
+     "                    with torch.no_grad():  # SilmAI\n"
+     "                        embeds = self.sd.encode_prompt([c for _, c in chunk])\n"),
+])]
+
+
+def patch_toolkit():
+    done = []
+    for rel, pairs in PATCHES:
+        f = toolkit() / rel
+        try:
+            text = f.read_text("utf-8")
+        except OSError:
+            continue
+        new = text
+        for a, b in pairs:
+            if b not in new and a in new:
+                new = new.replace(a, b)
+        if new != text:
+            f.write_text(new, "utf-8")
+            done.append(rel)
+    if done:
+        log.info("AI Toolkit: наложены правки памяти (%s)", ", ".join(done))
+    return done
+
 def job(name, dataset, steps, trigger, offload=0.0):
     """Задание AI Toolkit: Z-Image Turbo + адаптер v2, настройки для видеокарты 12 ГБ (offload — доля слоёв модели
     в оперативной памяти; текстовый кодировщик там всегда)."""
@@ -585,14 +615,16 @@ def train(task, spec, gpu_lock, designer_model):
         out_dir = paths.TRAIN / "output" / name
         out_dir.mkdir(parents=True, exist_ok=True)
         ds = paths.TRAIN / "datasets" / name
-        first = min(int((_read_json(paths.TRAIN / "offload.json") or {}).get("level", 0)), len(OFFLOAD) - 1)
+        patch_toolkit()
+        (paths.TRAIN / "offload.json").unlink(missing_ok=True)  # уровни 0.9.1 мерили не то: падал кэш подписей
+        first = min(int((_read_json(paths.TRAIN / "vram.json") or {}).get("level", 0)), len(OFFLOAD) - 1)
         for attempt in range(first, len(OFFLOAD)):  # уровень, который уже понадобился на этой видеокарте, — сразу
             part = OFFLOAD[attempt]
             jp.write_text(json.dumps(job(name, ds, steps, trigger, part), ensure_ascii=False, indent=2), "utf-8")
             code, tail = _run(task, [venv_python(), "run.py", jp], toolkit(), on_line, out_dir / "silm-train.log")
             if code == 0 or not OOM.search("\n".join(tail)) or attempt == len(OFFLOAD) - 1:
                 break
-            (paths.TRAIN / "offload.json").write_text(json.dumps({"level": attempt + 1}), "utf-8")
+            (paths.TRAIN / "vram.json").write_text(json.dumps({"level": attempt + 1}), "utf-8")
             log.warning("Обучение %s: не хватило видеопамяти — пробую, вынеся %d %% модели в оперативную память",
                         name, round(OFFLOAD[attempt + 1] * 100))
             state["text"] = "Не хватило видеопамяти — пробую экономнее: часть модели в оперативной памяти"
