@@ -88,8 +88,42 @@ CATALOG = {
         "steps": 4, "cfg": 1.0, "sampler": "euler", "scheduler": None, "negative": False,
         "facts": [{"icon": "pen", "text": "правка по словам"}, {"icon": "bolt", "text": "4 шага"}, {"icon": "doc", "text": "Apache 2.0"}],
     },
+    # Wan 2.2 TI2V 5B (Alibaba, Apache 2.0) — видео по картинке и тексту: `-M vid_gen … -i кадр --video-frames N`.
+    # Файлы и ключи — по docs/models/wan.md закреплённой версии движка; на выходе .webm.
+    "video": {
+        "kind": "video",
+        "title": "SilmAI Video",
+        "note": "Оживляет картинку: ролик 3–5 секунд по первому кадру и описанию движения. На базе Wan 2.2 TI2V 5B (Alibaba)",
+        "size": 12_850_000_000,
+        "files": [
+            ("Wan2.2-TI2V-5B-Q8_0.gguf", HF + "QuantStack/Wan2.2-TI2V-5B-GGUF/resolve/main/Wan2.2-TI2V-5B-Q8_0.gguf"),
+            ("umt5-xxl-encoder-Q8_0.gguf", HF + "city96/umt5-xxl-encoder-gguf/resolve/main/umt5-xxl-encoder-Q8_0.gguf"),
+            ("wan2.2_vae.safetensors", HF + "Comfy-Org/Wan_2.2_ComfyUI_Repackaged/resolve/main/split_files/vae/wan2.2_vae.safetensors"),
+        ],
+        "args": ["-M", "vid_gen", "--diffusion-model", "{Wan2.2-TI2V-5B-Q8_0.gguf}", "--t5xxl", "{umt5-xxl-encoder-Q8_0.gguf}",
+                 "--vae", "{wan2.2_vae.safetensors}", "--offload-to-cpu", "--flow-shift", "3.0"],
+        "steps": 20, "cfg": 6.0, "sampler": "euler", "scheduler": None,
+        "facts": [{"icon": "play", "text": "видео до 5 с"}, {"icon": "doc", "text": "Apache 2.0"}],
+    },
 }
 EDITOR = "klein"
+VIDEO = "video"
+VIDEO_NEGATIVE = "blurry, low quality, jpeg artifacts, distorted, deformed, flickering, static frame, watermark, text, subtitles"
+# качество ролика: (длинная сторона, короткая сторона, кадров, шагов); кадров — 4n+1, 24 кадра в секунду
+VIDEO_QUALITY = {"draft": (832, 480, 73, 20), "high": (1280, 704, 121, 30)}
+VIDEO_FPS = 24
+
+
+def video_size(w, h, quality):
+    """Размер ролика под пропорции исходной картинки (стороны кратны 32)."""
+    long, short = VIDEO_QUALITY[quality][:2]
+    a = w / max(1, h)
+    if a > 1.2:
+        return long, short
+    if a < 0.83:
+        return short, long
+    side = 960 if quality == "high" else 640
+    return side, side
 CUSTOM_DEFAULTS = {"steps": 28, "cfg": 6.0, "sampler": "dpm++2m", "scheduler": "karras"}
 RATIOS = {"1:1": (1024, 1024), "3:2": (1216, 832), "2:3": (832, 1216), "16:9": (1344, 768), "9:16": (768, 1344)}
 UPSCALER = {
@@ -225,7 +259,8 @@ def models():
     for mid, m in CATALOG.items():
         d = _model_dir(mid)
         out.append({"id": mid, "title": m["title"], "note": m["note"], "size": m["size"], "custom": False,
-                    "installed": all((d / name).exists() for name, _ in m["files"]), "facts": m.get("facts", [])})
+                    "installed": all((d / name).exists() for name, _ in m["files"]), "facts": m.get("facts", []),
+                    "kind": m.get("kind", "image")})
     if paths.IMAGE_MODELS.exists():
         for f in sorted(paths.IMAGE_MODELS.iterdir()):
             if f.is_file() and f.suffix.lower() in CUSTOM_EXT:
@@ -322,7 +357,7 @@ def upscale(src, dst, timeout=600):
 
 
 def generate(mid, prompt, ratio, out, on_event, cancel, seed=None, negative=NEGATIVE, size=None, count=1,
-             init=None, strength="mid", refs=()):
+             init=None, strength="mid", refs=(), steps=None, extra=()):
     exe = paths.ENGINE / EXE_NAME
     if not exe.exists():
         raise RuntimeError("Движок картинок не установлен — откройте настройки")
@@ -333,7 +368,9 @@ def generate(mid, prompt, ratio, out, on_event, cancel, seed=None, negative=NEGA
     if init:  # образец приводим к размеру рисования
         init_tmp = paths.TMP / f"init-{uuid.uuid4().hex[:8]}.png"
         fit_exact(init, init_tmp, w, h)
-        args = [*args, "-i", str(init_tmp), "--strength", str(STRENGTH.get(strength, 0.65))]
+        args = [*args, "-i", str(init_tmp)]
+        if p.get("kind") != "video":  # у видео образец — первый кадр, без «силы»
+            args += ["--strength", str(STRENGTH.get(strength, 0.65))]
     for r in refs:  # картинка, которую правим (модели правки: FLUX.2 klein)
         args = [*args, "-r", str(r)]
     if count > 1:
@@ -346,7 +383,7 @@ def generate(mid, prompt, ratio, out, on_event, cancel, seed=None, negative=NEGA
     cmd = [str(exe), *args, "--prompt-file", str(pf)]
     if p.get("negative", True):  # при cfg 1 (Z-Image Turbo) отрицательное описание не используется
         cmd += ["--negative-prompt-file", str(nf)]
-    cmd += ["-W", str(w), "-H", str(h), "--steps", str(p["steps"]), "--cfg-scale", str(p["cfg"])]
+    cmd += ["-W", str(w), "-H", str(h), "--steps", str(steps or p["steps"]), "--cfg-scale", str(p["cfg"]), *extra]
     if p.get("sampler"):
         cmd += ["--sampling-method", p["sampler"]]
     if p.get("scheduler"):

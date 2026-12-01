@@ -246,7 +246,7 @@ def save_as():
     is_html = "html" in body
     filename = "design.html" if is_html else safe(body.get("name", ""))
     kind = getattr(getattr(webview, "FileDialog", None), "SAVE", None) or webview.SAVE_DIALOG
-    types = ("HTML (*.html)",) if is_html else ("PNG (*.png)",)
+    types = ("HTML (*.html)",) if is_html else ("WebM (*.webm)",) if filename.endswith(".webm") else ("PNG (*.png)",)
     target = WINDOW.create_file_dialog(kind, save_filename=filename, file_types=types)
     if isinstance(target, (list, tuple)):
         target = target[0] if target else None
@@ -765,6 +765,108 @@ def api_cutout():
         log.exception("Удаление фона упало")
         return jsonify(error=f"Не получилось убрать фон: {e}"), 500
     return jsonify(name=cut, **info)
+
+
+MOTION = """You write one prompt for an image-to-video model. The first frame of the video is an existing picture.
+You get what the picture shows and what the user wants to move. Write in English only, at most 60 words:
+first what the picture shows in one short sentence, then the motion — what moves and how, and how the camera moves (slow push-in, gentle orbit, static camera).
+Keep the motion simple, smooth and physically plausible. If the user gives no motion, use subtle natural motion and a slow camera push-in.
+Answer with the prompt only: no quotes, no explanations, no line breaks."""
+
+
+@app.post("/api/video")
+def api_video():
+    """«Оживить»: ролик из готовой картинки (первый кадр) и описания движения."""
+    body = request.json or {}
+    prompt = (body.get("prompt") or "").strip()
+    quality = body.get("quality") if body.get("quality") in images.VIDEO_QUALITY else "draft"
+    cfg = settings.load()
+    seed = body.get("seed")
+    try:
+        src = paths.FILES / safe(body.get("name", ""))
+    except ValueError:
+        src = None
+    IMAGE_CANCEL.clear()
+
+    def gen():
+        if moving():
+            yield line(t="error", d="Идёт перенос моделей на другой диск — дождитесь его")
+            return
+        if src is None or not src.exists():
+            yield line(t="error", d="Картинка не найдена")
+            return
+        if not images.engine_status()["installed"] or not images.model_ready(images.VIDEO):
+            yield line(t="error", d="Модель видео не скачана — откройте «Модели».")
+            return
+        final = body.get("prompt_en") or ""
+        if not final:
+            yield line(t="status", d="Дизайнер описывает движение…")
+            try:
+                if not ollama.ensure_running():
+                    raise RuntimeError("Ollama не запущена")
+                names = [m["name"] for m in ollama.models()]
+                model = cfg["designer_model"] if cfg["designer_model"] in names else names[0]
+                info = model_info(model)
+                user = f"The picture shows: {body.get('about') or 'the attached picture'}\nWhat should move: {prompt or '—'}"
+                r = ollama.chat(model, [{"role": "system", "content": MOTION}, {"role": "user", "content": user}],
+                                think=False if info and info["thinking"] else None, keep_alive=0, stream=False, timeout=180, num_ctx=4096)
+                final = re.sub(r"(?is)^.*?</think>", "", ((r.json().get("message") or {}).get("content") or "")).strip().strip('"')
+            except Exception as e:  # noqa: BLE001
+                log.warning("Описание движения не вышло: %s", e)
+            if not final:
+                final = (body.get("about") or prompt or "the scene") + ", subtle natural motion, slow camera push-in"
+        yield line(t="prompt", d=final)
+        from PIL import Image
+        with Image.open(src) as im:
+            w, h = images.video_size(im.width, im.height, quality)
+        frames, steps = images.VIDEO_QUALITY[quality][2:]
+        extra = ["--video-frames", str(frames), "--fps", str(images.VIDEO_FPS)]
+        if quality == "high":
+            extra += ["--vae-tiling"]  # 720p: кадры проявляются по частям, иначе не хватит видеопамяти
+        yield from acquire_gpu("отвечает Дизайнер")
+        events = queue.Queue()
+        result = {}
+        worker = None
+        name = new_name("webm")
+        try:
+            yield line(t="status", d="Освобождаю видеопамять…")
+            ollama.unload_all()
+            yield line(t="status", d="Загружаю модель видео…")
+
+            def work():
+                try:
+                    result["info"] = images.generate(images.VIDEO, final, "1:1", paths.FILES / name, events.put, IMAGE_CANCEL, seed,
+                                                     negative=images.VIDEO_NEGATIVE, size=(w, h), init=src, steps=steps, extra=extra)
+                except tasks.Cancelled:
+                    result["cancelled"] = True
+                except Exception as e:  # noqa: BLE001
+                    result["error"] = str(e)
+                finally:
+                    events.put(None)
+
+            worker = threading.Thread(target=work, daemon=True, name="sd-video")
+            worker.start()
+            while True:
+                ev = events.get()
+                if ev is None:
+                    break
+                yield line(**ev)
+        except GeneratorExit:
+            IMAGE_CANCEL.set()
+            raise
+        finally:
+            if worker is not None:
+                worker.join(15)
+            gpu_lock.release()
+        if result.get("cancelled"):
+            yield line(t="error", d="Остановлено")
+        elif result.get("error"):
+            yield line(t="error", d=result["error"])
+        else:
+            yield line(t="done", name=name, prompt=final, seed=result["info"]["seed"], width=w, height=h,
+                       seconds=round(frames / images.VIDEO_FPS, 1), quality=quality)
+
+    return stream(gen())
 
 
 @app.post("/api/upscale")

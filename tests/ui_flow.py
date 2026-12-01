@@ -309,6 +309,33 @@ with sync_playwright() as p:
            "-r" in args and args[args.index("-r") + 1].endswith(src_name) and "klein" in args[args.index("--diffusion-model") + 1]
            and args[args.index("--steps") + 1] == "4" and im.size == (1600, 600), f"{im.size} {args[:12]}")
     ok("Дизайнер пишет инструкцию правки", "image editing model" in last["system"])
+
+    # --- «Оживить»: ролик из картинки (SilmAI Video)
+    pg.click(".msg.ai >> nth=-1 >> [data-act=animate]")
+    pg.wait_for_selector("[data-videoneed] [data-task]")
+    time.sleep(0.2)
+    pg.screenshot(path=f"{OUT}/18h-video-need.png")
+    pg.click("[data-videoneed] [data-task]")
+    pg.wait_for_function("S.st.images.models.some(m => m.id === 'video' && m.installed)", timeout=60000)
+    pg.click(".msg.ai >> nth=-1 >> [data-act=animate]")
+    ok("метка «Видео из этой картинки»", "Видео из этой картинки" in pg.inner_text("#pending"))
+    pg.click("[data-vq]")
+    ok("качество 720p · 5 с", "720p" in pg.inner_text("[data-vq]"))
+    time.sleep(0.2)
+    pg.screenshot(path=f"{OUT}/18i-video-chip.png")
+    pg.click("#send")
+    pg.wait_for_selector("video.result", timeout=90000)
+    pg.wait_for_function("!S.busy")
+    args = json.loads(open("/tmp/fake-sd-args.log", encoding="utf-8").read().splitlines()[-1])
+    ok("видео: vid_gen, первый кадр без --strength, 1280×704, 121 кадр, 30 шагов, проявка по частям",
+       args[:2] == ["-M", "vid_gen"] and "-i" in args and "--strength" not in args and args[args.index("-W") + 1] == "1280"
+       and args[args.index("-H") + 1] == "704" and args[args.index("--video-frames") + 1] == "121"
+       and args[args.index("--steps") + 1] == "30" and "--vae-tiling" in args and "--t5xxl" in args, str(args[-16:]))
+    vname = pg.get_attribute("video.result", "src").split("/")[-1]
+    ok("ролик .webm сохранён и играет", vname.endswith(".webm") and os.path.getsize(f"{HOME}/files/{vname}") > 1000
+       and pg.evaluate("new Promise(r => { const v = document.querySelector('video.result'); if (v.readyState >= 2) r(true); else { v.onloadeddata = () => r(true); v.onerror = () => r(false); setTimeout(() => r(false), 8000); } })"))
+    time.sleep(0.3)
+    pg.screenshot(path=f"{OUT}/18j-video-done.png")
     # приложенная картинка при установленной модели правки — тоже правка по словам
     pg.set_input_files("#file", f"{HOME}/files/{src_name}")
     pg.wait_for_selector("[data-strength]")

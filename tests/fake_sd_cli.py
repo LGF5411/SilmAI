@@ -38,6 +38,11 @@ for i in range(1, steps + 1):
     sys.stdout.flush()
     time.sleep(0.04)
 print("[INFO ] decoding 1 latents", flush=True)
+if arg("-M") == "vid_gen":  # видео: готовый крошечный ролик
+    import shutil
+    shutil.copyfile(os.environ["FAKE_WEBM"], out)
+    print(f"[INFO ] save result video to '{out}'", flush=True)
+    sys.exit(0)
 from PIL import Image, ImageDraw  # noqa: E402
 
 if arg("-r"):  # правка картинки: та же картинка с отметкой

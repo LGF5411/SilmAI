@@ -23,6 +23,10 @@ images.CATALOG["zimage"]["files"] = [("z_image_turbo-Q8_0.gguf", f"{mirror}/f/zi
 images.CATALOG["klein"]["files"] = [("flux-2-klein-4b-Q8_0.gguf", f"{mirror}/f/qwen.bin"),
                                     ("Qwen3-4B-Q6_K.gguf", f"{mirror}/f/vae.bin"),
                                     ("flux2-vae.safetensors", f"{mirror}/f/vae.bin")]
+images.CATALOG["video"]["files"] = [("Wan2.2-TI2V-5B-Q8_0.gguf", f"{mirror}/f/qwen.bin"),
+                                    ("umt5-xxl-encoder-Q8_0.gguf", f"{mirror}/f/vae.bin"),
+                                    ("wan2.2_vae.safetensors", f"{mirror}/f/vae.bin")]
+os.environ["FAKE_WEBM"] = os.path.join(os.path.dirname(os.path.abspath(__file__)), "tiny.webm")
 images.UPSCALER["url"] = f"{mirror}/f/esrgan.bin"
 cutout.MODEL["url"] = f"{mirror}/redirect/isnet-general-use.onnx"
 server.TOKEN = "test-token"

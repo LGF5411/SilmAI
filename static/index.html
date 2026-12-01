@@ -209,6 +209,7 @@ code{font:12.5px/1.5 "Cascadia Mono",Consolas,monospace;background:rgba(13,27,36
 .think .chev{width:13px;height:13px;transition:transform .2s var(--ease)}
 .think.open .chev{transform:rotate(90deg)}
 .think-body{margin-top:8px;padding-left:13px;border-left:2px solid var(--line);color:var(--muted);font-size:13px;line-height:1.6;white-space:pre-wrap;max-height:280px;overflow:auto}
+video.result{cursor:default;background:#000}
 .result.cut{background:repeating-conic-gradient(#e4e9ec 0 25%,#fff 0 50%) 0 0/20px 20px}
 .cutneed .notice{margin-top:12px}
 .result{display:block;max-width:100%;max-height:600px;width:auto;height:auto;border-radius:14px;cursor:zoom-in;background:rgba(255,255,255,.5);
@@ -423,6 +424,7 @@ const size = n => { if (!n) return ''; const g = n / 1e9; return g >= 1 ? (g >= 
 const plural = (n, a, b, c) => { const m = n % 10, h = n % 100; return m === 1 && h !== 11 ? a : m >= 2 && m <= 4 && (h < 12 || h > 14) ? b : c; };
 const RATIO_ICON = {'1:1': [11, 11], '3:2': [14, 9], '2:3': [9, 14], '16:9': [15, 8], '9:16': [8, 15]};
 const STRENGTH = {edit: 'Править эту картинку по словам', scene: 'Предмет не менять, рисовать фон', close: 'Перерисовать близко к образцу', mid: 'Перерисовать по образцу', free: 'Свободно по мотивам образца'};
+const VQ = {draft: 'Черновик · 480p · 3 с · быстрее', high: 'Качество · 720p · 5 с · долго'};
 const SIZES = [['Соцсети, превью ссылки', 1200, 628], ['Instagram, пост', 1080, 1350], ['Сторис', 1080, 1920], ['Первый экран сайта', 1920, 1080], ['Баннер сайта', 1600, 600]];
 const BUILTIN = [
   {id: 'designer', icon: 'eye', name: 'Дизайнер — основные правила', note: 'Характер и вкус Дизайнера. Действуют всегда.'},
@@ -434,7 +436,7 @@ const BUILTIN = [
 ];
 const S = {st: null, prompts: null, chats: [], projects: [], skills: [], chat: null, busy: false, status: '', prog: null, abort: null,
   pending: [], preview: null, vp: 'desktop', ratio: '1:1', view: 'chat', proj: null, edit: null, think: new Set(), confirm: null, menu: null,
-  cutting: null, pendingCut: null, reply: null, noReply: false, size: null, count: 1, strength: 'edit', upscaling: null, checking: null, pendingUp: null, storage: null, move: null, wasMoving: false};
+  cutting: null, pendingCut: null, reply: null, noReply: false, videoMode: false, vq: 'draft', size: null, count: 1, strength: 'edit', upscaling: null, checking: null, pendingUp: null, storage: null, move: null, wasMoving: false};
 
 /* ---------- данные ---------- */
 const models = () => S.st?.ollama.models || [];
@@ -443,7 +445,7 @@ const isImg = () => S.chat && S.chat.model === IMG;
 const tasksList = () => S.st?.tasks || [];
 const taskFor = key => { const ts = tasksList().filter(t => t.key === key); return ts.find(t => t.state === 'running') || ts[ts.length - 1]; };
 const anyRunning = () => tasksList().some(t => t.state === 'running');
-const imgModel = () => { const ms = S.st.images.models; return ms.find(m => m.id === S.st.settings.image_model) || ms[0]; };
+const imgModel = () => { const ms = S.st.images.models.filter(m => m.kind !== 'video'); return ms.find(m => m.id === S.st.settings.image_model) || ms[0]; };
 const imagesReady = () => S.st.images.engine.installed && !!imgModel()?.installed;
 const project = id => S.projects.find(p => p.id === id);
 const chatsIn = id => S.chats.filter(c => c.project === id);
@@ -533,7 +535,8 @@ function renderUnder() {
   let left = '';
   if (isImg()) {
     const ref = S.pending.length > 0;
-    left = `<button class="tbtn on" data-menu="size" title="Размер картинки">${ico('shot')}<span class="lbl">${S.size ? `${S.size[0]}×${S.size[1]}` : S.ratio}</span></button>`
+    if (S.videoMode && replyTarget() != null) left = `<button class="tbtn on" data-vq title="Качество ролика — нажмите, чтобы сменить">${ico('play')}<span class="lbl full">${VQ[S.vq]}</span></button>`;
+    else left = `<button class="tbtn on" data-menu="size" title="Размер картинки">${ico('shot')}<span class="lbl">${S.size ? `${S.size[0]}×${S.size[1]}` : S.ratio}</span></button>`
       + `<button class="tbtn ${S.count > 1 ? 'on' : ''}" data-count title="Сколько вариантов нарисовать за раз">${ico('copy')}<span class="lbl">${S.count} ${plural(S.count, 'вариант', 'варианта', 'вариантов')}</span></button>`
       + (ref ? `<button class="tbtn on" data-strength title="Что делать с приложенной картинкой — нажмите, чтобы сменить">${ico('img')}<span class="lbl full">${STRENGTH[refMode()]}</span></button>` : '');
   } else {
@@ -560,7 +563,8 @@ function renderUnder() {
 }
 function placeholder() {
   const narrow = $('#dockIn').clientWidth < 560;
-  $('#input').placeholder = isImg() ? (narrow ? 'Опишите картинку…' : 'Опишите картинку — можно по-русски…')
+  $('#input').placeholder = isImg() && S.videoMode && replyTarget() != null ? (narrow ? 'Что должно двигаться?' : 'Что должно двигаться? Можно оставить пустым…')
+    : isImg() ? (narrow ? 'Опишите картинку…' : 'Опишите картинку — можно по-русски…')
     : (narrow ? 'Задача, правка или скриншот…' : 'Напишите задачу или приложите скриншот…');
 }
 new ResizeObserver(() => S.chat && placeholder()).observe($('#dockIn'));
@@ -588,6 +592,7 @@ function menuHtml() {
   if (S.menu === 'model') {
     const items = models().map(m => `<button class="it" data-model="${esc(m.name)}">${ico('eye')}<span><b>Дизайнер · ${esc(m.name)}</b><span class="facts">${modelFacts(m)}</span></span>${m.name === c.model ? ico('check', 'check') : ''}</button>`);
     for (const im of S.st.images.models) {
+      if (im.kind === 'video') continue;
       const ready = im.installed && S.st.images.engine.installed;
       const facts = (ready ? `<span>${ico('check')}готова</span>` : `<span class="no">${ico('dl')}нужно скачать · ${size(im.size + (S.st.images.engine.installed ? 0 : S.st.images.engine.size))}</span>`)
         + (im.facts || []).map(f => `<span>${ico(f.icon)}${esc(f.text)}</span>`).join('');
@@ -610,11 +615,11 @@ function renderComposer() {
   b.className = 'ibtn send' + (S.busy ? ' stop' : '');
   b.innerHTML = ico(S.busy ? 'stop' : 'send');
   b.title = S.busy ? 'Остановить' : 'Отправить';
-  b.disabled = !S.busy && !$('#input').value.trim() && !S.pending.length;
+  b.disabled = !S.busy && !$('#input').value.trim() && !S.pending.length && !(S.videoMode && replyTarget() != null);
   const rt = replyTarget(), rm = rt == null ? null : S.chat.messages[rt];
   $('#pending').hidden = !S.pending.length && !rm;
   $('#pending').innerHTML = S.pending.map((n, i) => `<div><img src="/files/${n}"><button data-unpin="${i}">${ico('x')}</button></div>`).join('')
-    + (rm ? `<div class="replychip"><img src="/files/${shown(rm)}"><span>${ico('reply')}${S.reply != null ? 'Правка этой картинки' : 'Правка последней картинки'}</span><button data-noreply title="Не править — нарисовать новую">${ico('x')}</button></div>` : '');
+    + (rm ? `<div class="replychip"><img src="/files/${shown(rm)}"><span>${ico(S.videoMode ? 'play' : 'reply')}${S.videoMode ? 'Видео из этой картинки' : S.reply != null ? 'Правка этой картинки' : 'Правка последней картинки'}</span><button data-noreply title="Не править — нарисовать новую">${ico('x')}</button></div>` : '');
   $('#critique').disabled = S.busy;
 }
 
@@ -664,7 +669,9 @@ function imageBody(m, i, last) {
     html += `<img class="result ${cutShown ? 'cut' : ''}" src="/files/${n}" ${m.w ? `width="${m.w}" height="${m.h}"` : ''} data-zoom>`
       + `<div class="acts-row"><button data-act="savepng" data-name="${n}">${ico('save')}Сохранить PNG</button>${cutAct}${upAct}${chkAct}`
       + `<button data-act="again" data-m="${i}">${ico('loop')}Ещё вариант</button>`
-      + `<button data-act="reply" data-m="${i}" title="Следующее сообщение будет правкой этой картинки">${ico('reply')}Ответить</button></div>`;
+      + `<button data-act="reply" data-m="${i}" title="Следующее сообщение будет правкой этой картинки">${ico('reply')}Ответить</button>`
+      + `<button data-act="animate" data-m="${i}" title="Сделать из картинки короткий ролик">${ico('play')}Оживить</button></div>`;
+    if (m.videoNeed && !videoReady()) html += `<div class="cutneed" data-videoneed>${videoNeedHtml()}</div>`;
     if (m.editNeed && !S.st.images.models.find(x => x.id === 'klein')?.installed) html += `<div class="cutneed" data-editneed>${editNeedHtml()}</div>`;
     if (m.cutNeed && !m.cut) html += `<div class="cutneed" data-cutneed="${i}">${cutNeedHtml(i)}</div>`;
     if (m.upNeed && !m.big) html += `<div class="cutneed" data-upneed="${i}">${upNeedHtml(i)}</div>`;
@@ -693,6 +700,48 @@ function editNeedHtml() {
   return `<div class="notice calm">${ico('pen')}<div>Сейчас правка — это перерисовка по исправленному описанию, поэтому картинка получается другой. Чтобы менять именно эту картинку («убери стол», «добавь глянец»), один раз скачайте модель правки ${esc(km.title)} (≈ ${size(km.size)}).`
     + (run ? '' : `<div class="acts"><button class="btn primary" data-task='{"kind":"image_model","id":"klein"}'>${ico('dl')}Скачать модель правки</button></div>`)
     + taskHtml(t) + `</div></div>`;
+}
+const videoReady = () => !!S.st.images.models.find(x => x.id === 'video')?.installed && S.st.images.engine.installed;
+function videoNeedHtml() {
+  const vm = S.st.images.models.find(x => x.id === 'video'), t = taskFor('image:video'), run = t && t.state === 'running';
+  return `<div class="notice calm">${ico('play')}<div>Чтобы оживлять картинки, один раз скачайте модель ${esc(vm.title)} (≈ ${size(vm.size)}). Ролик 3–5 секунд делается несколько минут.`
+    + (run ? '' : `<div class="acts"><button class="btn primary" data-task='{"kind":"image_model","id":"video"}'>${ico('dl')}Скачать ${esc(vm.title)}</button></div>`)
+    + taskHtml(t) + `</div></div>`;
+}
+function videoBody(m, i, last) {
+  let html = '';
+  if (m.video) {
+    html += `<video class="result video" src="/files/${m.video}" ${m.w ? `width="${m.w}" height="${m.h}"` : ''} controls loop muted autoplay playsinline></video>`
+      + `<div class="acts-row"><button data-act="savepng" data-name="${m.video}">${ico('save')}Сохранить видео</button>`
+      + `<button data-act="vagain" data-m="${i}">${ico('loop')}Ещё вариант</button></div>`;
+  } else if (last && S.busy) {
+    const p = S.prog, pct = p ? Math.floor(p.step / p.steps * 100) : 0;
+    const label = !p ? S.status : p.phase === 'load' ? `Загружаю модель видео · ${pct}%` : `Снимаю ролик · шаг ${p.step} из ${p.steps}`;
+    html += `<div class="gen"><div class="status"><i class="dot"></i>${esc(label || 'Готовлюсь…')}</div><div class="bar ${p ? '' : 'wait'}"><i style="width:${pct}%"></i></div></div>`;
+  }
+  if (m.prompt) html += `<div class="prompt-en">${ico('globe')}<span>${esc(m.prompt)}${m.w ? ` · ${m.w}×${m.h} · ${String(m.seconds).replace('.', ',')} с` : ''}${m.seed ? ` · seed ${m.seed}` : ''}</span></div>`;
+  return html;
+}
+async function sendVideo(text, o) {
+  const c = S.chat;
+  c.messages.push({role: 'user', content: text || 'Оживить картинку', kind: 'image', images: [o.name]});
+  const a = {role: 'assistant', kind: 'video', video: null, prompt: o.prompt_en || '', src: text, from: o.name, about: o.about || '', quality: o.quality};
+  c.messages.push(a);
+  begin('Готовлюсь…');
+  try {
+    const r = await api('/api/video', {method: 'POST', signal: S.abort.signal,
+      body: JSON.stringify({name: o.name, prompt: text, about: o.about || '', quality: o.quality, prompt_en: o.prompt_en || null})});
+    if (!r.ok) throw new Error((await r.json()).error || r.statusText);
+    await readStream(r, p => {
+      if (p.t === 'status') { S.status = p.d; S.prog = null; }
+      else if (p.t === 'prompt') a.prompt = p.d;
+      else if (p.t === 'progress') S.prog = p;
+      else if (p.t === 'done') { a.video = p.name; a.prompt = p.prompt; a.seed = p.seed; a.w = p.width; a.h = p.height; a.seconds = p.seconds; }
+      else if (p.t === 'error') a.error = p.d;
+      updateLast();
+    });
+  } catch (e) { if (e.name === 'AbortError') a.stopped = true; else a.error = e.message; }
+  end(); renderMsgs(true); save();
 }
 function upNeedHtml(i) {
   const t = taskFor('upscaler'), run = t && t.state === 'running';
@@ -747,6 +796,7 @@ function msgHtml(m, i, last) {
   const live = last && S.busy;
   let inner = '';
   if (m.kind === 'image') inner = imageBody(m, i, last);
+  else if (m.kind === 'video') inner = videoBody(m, i, last);
   else {
     if (m.thinking) {
       const open = S.think.has(i);
@@ -758,7 +808,7 @@ function msgHtml(m, i, last) {
   }
   if (m.error) inner += `<div class="err">${ico('warn')}<span>${esc(m.error)}</span></div>`;
   if (m.stopped) inner += `<div class="acts-row"><span>Остановлено</span></div>`;
-  if (!live && m.kind !== 'image' && m.content && !m.error) {
+  if (!live && !m.kind && m.content && !m.error) {
     inner += `<div class="acts-row"><button data-act="copy" data-m="${i}">${ico('copy')}Копировать</button>`
       + (m.saved ? `<span class="done">${ico('check')}В обучении</span>` : `<button data-act="train" data-m="${i}">${ico('book')}В обучение</button>`) + `</div>`;
   }
@@ -921,7 +971,7 @@ function renderModels() {
   for (const m of im.models) {
     const t = m.custom ? null : taskFor('image:' + m.id), run = t && t.state === 'running', main = m.id === set.image_model;
     h += `<div class="row">${ico(m.installed ? (main ? 'check' : 'img') : 'dl', m.installed && main ? 'ok' : '')}<div class="what"><b>${esc(m.title)}</b>${main && m.installed ? ' <span class="tag">основная</span>' : ''}<p>${esc(m.note)}</p><div class="facts"><span>${ico('disk')}${size(m.size)}</span>${(m.facts || []).map(f => `<span>${ico(f.icon)}${esc(f.text)}</span>`).join('')}</div></div>`
-      + `<div class="acts">${m.installed ? (main ? '' : `<button class="btn quiet" data-main-image="${esc(m.id)}">Сделать основной</button>`) : run ? '' : `<button class="btn" data-task='${JSON.stringify({kind: 'image_model', id: m.id})}'>${ico('dl')}Скачать</button>`}</div>${taskHtml(t)}</div>`;
+      + `<div class="acts">${m.installed ? (main || m.kind === 'video' ? '' : `<button class="btn quiet" data-main-image="${esc(m.id)}">Сделать основной</button>`) : run ? '' : `<button class="btn" data-task='${JSON.stringify({kind: 'image_model', id: m.id})}'>${ico('dl')}Скачать</button>`}</div>${taskHtml(t)}</div>`;
   }
   h += `<div class="row">${ico('folder')}<div class="what"><b>Свои модели</b><p>Файл SDXL в формате .safetensors положите в папку моделей — он появится в списке. Позже здесь будет и ваша дообученная модель.</p></div><div class="acts"><button class="btn quiet" data-folder="models">${ico('folder')}Открыть папку</button></div></div>`;
   const co = st.cutout, tc = taskFor('cutout'), crun = tc && tc.state === 'running';
@@ -1002,6 +1052,7 @@ async function refresh() {
     if (!S.menu) renderUnder();
     $('#notice').innerHTML = noticeHtml();
     document.querySelectorAll('[data-cutneed]').forEach(el => { el.innerHTML = cutNeedHtml(+el.dataset.cutneed); });
+    document.querySelectorAll('[data-videoneed]').forEach(el => { el.innerHTML = videoNeedHtml(); });
     document.querySelectorAll('[data-editneed]').forEach(el => { el.innerHTML = editNeedHtml(); });
     document.querySelectorAll('[data-upneed]').forEach(el => { el.innerHTML = upNeedHtml(+el.dataset.upneed); });
     if (S.pendingUp && S.st.upscaler.installed && S.chat.id === S.pendingUp.chat && !S.busy) {
@@ -1031,7 +1082,7 @@ function renderChat() { renderSide(); renderUnder(); renderMsgs(); }
 function newChat(projectId = null) {
   const want = S.chat ? S.chat.model : S.st.settings.designer_model;
   S.chat = {id: uid(), title: '', model: pickModel(want), messages: [], project: projectId, skills: S.skills.filter(s => s.default).map(s => s.id)};
-  S.pending = []; S.reply = null; S.noReply = false; S.think.clear(); S.menu = null; closePreview();
+  S.pending = []; S.reply = null; S.noReply = false; S.videoMode = false; S.think.clear(); S.menu = null; closePreview();
   S.view = 'chat'; document.body.classList.remove('in-page');
   renderChat(); $('#input').focus();
 }
@@ -1041,10 +1092,10 @@ async function openChat(id) {
   if (c.error) return;
   c.model = pickModel(c.model); c.skills = c.skills || []; c.project = c.project || null;
   const li = [...c.messages].reverse().find(m => m.kind === 'image' && m.ratio); if (li) S.ratio = li.ratio;
-  S.chat = c; S.pending = []; S.reply = null; S.noReply = false; S.think.clear(); S.menu = null; closePreview();
+  S.chat = c; S.pending = []; S.reply = null; S.noReply = false; S.videoMode = false; S.think.clear(); S.menu = null; closePreview();
   S.view = 'chat'; document.body.classList.remove('in-page');
   renderChat();
-  const a = [...c.messages].reverse().find(m => m.role === 'assistant' && m.kind !== 'image');
+  const a = [...c.messages].reverse().find(m => m.role === 'assistant' && !m.kind);
   const html = a && lastHtml(a.content || ''); if (html) openPreview(html);
 }
 async function save() {
@@ -1156,6 +1207,11 @@ function addFiles(files) {
 function submit() {
   if (S.busy) { S.abort && S.abort.abort(); if (isImg()) post('/api/image/cancel'); return; }
   const inp = $('#input'), text = inp.value.trim(), imgs = S.pending;
+  if (isImg() && S.videoMode && replyTarget() != null) {
+    const i = replyTarget(), m = S.chat.messages[i];
+    inp.value = ''; inp.style.height = ''; S.reply = null; S.videoMode = false;
+    sendVideo(text, {name: m.images[0], about: m.prompt || m.src || '', quality: S.vq}); return renderUnder();
+  }
   if (!text && !imgs.length) return;
   inp.value = ''; inp.style.height = ''; S.pending = [];
   if (isImg()) { if (!text) { S.pending = imgs; renderComposer(); return toast('Опишите, что нарисовать по образцу'); } const reply = imgs.length ? null : replyTarget(); S.reply = null; S.noReply = false; sendImage(text, {init: imgs[0], reply}); renderUnder(); }
@@ -1229,7 +1285,7 @@ document.addEventListener('keydown', e => {
 });
 
 document.addEventListener('click', async e => {
-  const t = e.target.closest('[data-move-pick],[data-move-ollama],[data-move-go],[data-move-cancel],[data-go],[data-menu],[data-model],[data-image-model],[data-cut-install],[data-up-install],[data-noreply],[data-size],[data-count],[data-strength],[data-set-project],[data-toggle-skill],[data-chat],[data-del],[data-act],[data-zoom],[data-unpin],[data-ratio],[data-vp],[data-setting],[data-task],[data-pull],[data-cancel],[data-url],[data-folder],[data-main-model],[data-main-image],[data-ollama-del],[data-ollama-start],[data-install-images],[data-new-project],[data-open-project],[data-save-project],[data-del-project],[data-new-in],[data-new-skill],[data-edit],[data-save-skill],[data-reset-skill],[data-del-skill],[data-skill-default],.zoom,#send,#attach');
+  const t = e.target.closest('[data-move-pick],[data-move-ollama],[data-move-go],[data-move-cancel],[data-go],[data-menu],[data-model],[data-image-model],[data-cut-install],[data-up-install],[data-noreply],[data-vq],[data-size],[data-count],[data-strength],[data-set-project],[data-toggle-skill],[data-chat],[data-del],[data-act],[data-zoom],[data-unpin],[data-ratio],[data-vp],[data-setting],[data-task],[data-pull],[data-cancel],[data-url],[data-folder],[data-main-model],[data-main-image],[data-ollama-del],[data-ollama-start],[data-install-images],[data-new-project],[data-open-project],[data-save-project],[data-del-project],[data-new-in],[data-new-skill],[data-edit],[data-save-skill],[data-reset-skill],[data-del-skill],[data-skill-default],.zoom,#send,#attach');
   if (S.menu && !e.target.closest('.menu') && !(t && t.dataset.menu)) { S.menu = null; renderUnder(); }
   if (!t) return;
   const d = t.dataset;
@@ -1290,7 +1346,14 @@ document.addEventListener('click', async e => {
   if (d.act === 'upscale') return S.busy || S.upscaling ? null : upscaleImage(+d.m);
   if (d.act === 'check') return S.busy || S.checking ? null : checkImage(+d.m);
   if (d.zoom !== undefined) { const z = document.createElement('div'); z.className = 'zoom'; z.innerHTML = `<img src="${t.src}">`; document.body.append(z); return; }
-  if (d.noreply !== undefined) { S.reply = null; S.noReply = true; return renderComposer(); }
+  if (d.noreply !== undefined) { const v = S.videoMode; S.reply = null; S.videoMode = false; S.noReply = !v; renderComposer(); return renderUnder(); }
+  if (d.vq !== undefined) { S.vq = S.vq === 'draft' ? 'high' : 'draft'; return renderUnder(); }
+  if (d.act === 'animate') {
+    const m = S.chat.messages[d.m];
+    if (!videoReady()) { m.videoNeed = true; return renderMsgs(true); }
+    S.reply = +d.m; S.videoMode = true; S.noReply = false; S.pending = []; renderUnder(); return $('#input').focus();
+  }
+  if (d.act === 'vagain') { if (S.busy) return; const m = S.chat.messages[d.m]; return sendVideo(m.src || '', {name: m.from, about: m.about, quality: m.quality, prompt_en: m.prompt}); }
   if (d.unpin) { S.pending.splice(+d.unpin, 1); renderComposer(); return renderUnder(); }
   if (d.ratio) { S.ratio = d.ratio; S.size = null; S.menu = null; return renderUnder(); }
   if (d.size) { S.size = d.size.split('x').map(Number); S.menu = null; return renderUnder(); }
