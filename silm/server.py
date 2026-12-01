@@ -1,0 +1,527 @@
+"""Локальный сервер, с которым говорит окно программы (только 127.0.0.1, с токеном)."""
+import base64
+import json
+import logging
+import os
+import queue
+import re
+import secrets
+import shutil
+import subprocess
+import threading
+import time
+import uuid
+import webbrowser
+
+from flask import Flask, Response, jsonify, request, send_from_directory
+from werkzeug.serving import make_server
+
+from . import APP_NAME, REPO, __version__, images, ollama, paths, render, settings, tasks
+
+log = logging.getLogger("silm.server")
+TOKEN = secrets.token_urlsafe(18)
+WINDOW = None            # окно pywebview, когда программа открыта в окне
+LAST_PING = [time.time()]
+gpu_lock = threading.Lock()  # видеокарта одна: модели работают по очереди
+IMAGE_CANCEL = threading.Event()
+CYRILLIC = re.compile(r"[А-Яа-яЁёІіЇїЄєҐґ]")
+CODE_BLOCK = re.compile(r"```[\w-]*\n.*?(```|$)", re.S)
+VIEWPORT = '<meta name="viewport" content="width=device-width, initial-scale=1">'
+
+app = Flask(__name__, static_folder=None)
+
+
+@app.before_request
+def guard():
+    if request.path.startswith("/api/") and request.headers.get("X-Silm-Token") != TOKEN:
+        return jsonify(error="forbidden"), 403
+    return None
+
+
+@app.after_request
+def no_cache(resp):
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+def safe(name):
+    if not re.fullmatch(r"[\w.-]+", name or "") or name.startswith("."):
+        raise ValueError("bad name")
+    return name
+
+
+def new_name(ext="png"):
+    return f"{time.strftime('%Y%m%d-%H%M%S')}-{uuid.uuid4().hex[:6]}.{ext}"
+
+
+def line(**kw):
+    return json.dumps(kw, ensure_ascii=False) + "\n"
+
+
+def stream(gen):
+    return Response(gen, mimetype="application/x-ndjson", headers={"X-Accel-Buffering": "no"})
+
+
+def acquire_gpu(what):
+    """Генератор статусов: ждёт видеокарту, если она занята."""
+    if gpu_lock.acquire(blocking=False):
+        return
+    yield line(t="status", d=f"Жду, пока освободится видеокарта ({what})…")
+    gpu_lock.acquire()
+
+
+# ---------- страница и файлы ----------
+
+@app.get("/")
+def index():
+    return send_from_directory(paths.resource("static"), "index.html")
+
+
+@app.get("/files/<name>")
+def files(name):
+    return send_from_directory(paths.FILES, safe(name))
+
+
+@app.post("/api/ping")
+def ping():
+    LAST_PING[0] = time.time()
+    return jsonify(ok=True)
+
+
+# ---------- состояние и настройки ----------
+
+def dataset_count():
+    try:
+        with open(paths.DATASET / "designer.jsonl", encoding="utf-8") as f:
+            return sum(1 for ln in f if ln.strip())
+    except OSError:
+        return 0
+
+
+@app.get("/api/state")
+def state():
+    ver = ollama.version()
+    return jsonify(
+        name=APP_NAME, version=__version__, repo=REPO, desktop=WINDOW is not None,
+        ollama={"installed": bool(ver or ollama.exe()), "running": bool(ver), "version": ver,
+                "models": ollama.models() if ver else [], "recommended": ollama.RECOMMENDED},
+        images={"engine": images.engine_status(), "models": images.models(), "ratios": list(images.RATIOS)},
+        settings=settings.load(), tasks=tasks.listing(), dataset=dataset_count(),
+        home=str(paths.HOME), browser=(render.find_browser() or "").__str__(),
+    )
+
+
+@app.post("/api/settings")
+def save_settings():
+    return jsonify(settings.update(request.json or {}))
+
+
+@app.get("/api/prompts")
+def get_prompts():
+    return jsonify(settings.prompts())
+
+
+@app.post("/api/prompts")
+def save_prompts():
+    for name, text in (request.json or {}).items():
+        settings.set_prompt(name, text)
+    return jsonify(settings.prompts())
+
+
+@app.post("/api/ollama/start")
+def ollama_start():
+    threading.Thread(target=ollama.ensure_running, daemon=True).start()
+    return jsonify(ok=True)
+
+
+@app.post("/api/ollama/delete")
+def ollama_delete():
+    try:
+        ollama.delete(request.json["name"])
+    except Exception as e:  # noqa: BLE001
+        return jsonify(error=str(e)), 400
+    return jsonify(ok=True)
+
+
+# ---------- фоновые задачи ----------
+
+@app.post("/api/tasks/start")
+def task_start():
+    body = request.json or {}
+    kind = body.get("kind")
+    if kind == "pull":
+        name = body.get("name", "")
+        if not re.fullmatch(r"[\w.:/-]{1,120}", name):
+            return jsonify(error="Неверное имя модели"), 400
+
+        def run(task):
+            task.progress(0, 0, "Запускаю Ollama")
+            if not ollama.ensure_running():
+                raise RuntimeError("Ollama не запущена — установите её с ollama.com")
+            ollama.pull(name, task)
+
+        t = tasks.start("pull", f"pull:{name}", name, run)
+    elif kind == "engine":
+        t = tasks.start("engine", "engine", "Движок картинок", images.install_engine)
+    elif kind == "image_model":
+        mid = body.get("id", "")
+        if mid not in images.CATALOG:
+            return jsonify(error="Неизвестная модель"), 400
+        t = tasks.start("image_model", f"image:{mid}", images.CATALOG[mid]["title"],
+                        lambda task: images.download_model(mid, task))
+    else:
+        return jsonify(error="Неизвестная задача"), 400
+    return jsonify(t.public())
+
+
+@app.post("/api/tasks/<tid>/cancel")
+def task_cancel(tid):
+    return jsonify(ok=tasks.cancel(tid))
+
+
+# ---------- открыть папку или ссылку ----------
+
+FOLDERS = {"home": lambda: paths.HOME, "models": lambda: paths.IMAGE_MODELS, "dataset": lambda: paths.DATASET,
+           "engine": lambda: paths.ENGINE, "log": lambda: paths.HOME}
+
+
+def open_path(p):
+    p.mkdir(parents=True, exist_ok=True)
+    if paths.WINDOWS:
+        os.startfile(str(p))  # noqa: S606
+    else:
+        try:
+            subprocess.Popen(["xdg-open", str(p)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except OSError:
+            pass
+
+
+@app.post("/api/open")
+def open_thing():
+    body = request.json or {}
+    if body.get("url"):
+        url = str(body["url"])
+        if not url.startswith("https://"):
+            return jsonify(error="Только https"), 400
+        webbrowser.open(url)
+    elif body.get("folder") in FOLDERS:
+        open_path(FOLDERS[body["folder"]]())
+    else:
+        return jsonify(error="Нечего открыть"), 400
+    return jsonify(ok=True)
+
+
+@app.post("/api/save-as")
+def save_as():
+    """Сохранить файл через окно «Сохранить как» (в программе)."""
+    body = request.json or {}
+    if WINDOW is None:
+        return jsonify(error="Только в окне программы"), 400
+    import webview
+    is_html = "html" in body
+    filename = "design.html" if is_html else safe(body.get("name", ""))
+    kind = getattr(getattr(webview, "FileDialog", None), "SAVE", None) or webview.SAVE_DIALOG
+    types = ("HTML (*.html)",) if is_html else ("PNG (*.png)",)
+    target = WINDOW.create_file_dialog(kind, save_filename=filename, file_types=types)
+    if isinstance(target, (list, tuple)):
+        target = target[0] if target else None
+    if not target:
+        return jsonify(saved=None)
+    if is_html:
+        with open(target, "w", encoding="utf-8") as f:
+            f.write(body["html"])
+    else:
+        shutil.copyfile(paths.FILES / filename, target)
+    return jsonify(saved=str(target))
+
+
+# ---------- вложения и снимки ----------
+
+@app.post("/api/upload")
+def upload():
+    data = (request.json or {}).get("data", "")
+    head, _, body = data.partition(",")
+    ext = "jpg" if "jpeg" in head else "webp" if "webp" in head else "png"
+    name = new_name(ext)
+    (paths.FILES / name).write_bytes(base64.b64decode(body))
+    return jsonify(name=name)
+
+
+@app.post("/api/render")
+def api_render():
+    body = request.json or {}
+    mobile = bool(body.get("mobile"))
+    width = 390 if mobile else int(body.get("width") or 1440)
+    html = body.get("html", "")
+    if mobile and "name=\"viewport\"" not in html and "name='viewport'" not in html:
+        html = re.sub(r"(<head[^>]*>)", r"\1" + VIEWPORT, html, count=1, flags=re.I) if re.search(r"<head", html, re.I) \
+            else VIEWPORT + html
+    name = new_name("png")
+    try:
+        info = render.screenshot(html, paths.FILES / name, width, mobile)
+    except Exception as e:  # noqa: BLE001
+        log.exception("Снимок не получился")
+        return jsonify(error=str(e)), 500
+    return jsonify(name=name, **info)
+
+
+# ---------- Дизайнер ----------
+
+def build_messages(history):
+    """История для модели: старый HTML и старые скриншоты убираем, чтобы не переполнять память."""
+    msgs = [m for m in history if m.get("kind") != "image" and (m.get("content") or m.get("images"))]
+    last_ai = max((i for i, m in enumerate(msgs) if m["role"] == "assistant"), default=-1)
+    with_images = [i for i, m in enumerate(msgs) if m.get("images")][-2:]
+    out = [{"role": "system", "content": settings.prompt("designer")}]
+    for i, m in enumerate(msgs):
+        text = m.get("content", "")
+        if m["role"] == "assistant" and i != last_ai:
+            text = CODE_BLOCK.sub(lambda x: x.group(0) if len(x.group(0)) < 1500 else "[старая версия кода опущена]", text)
+        item = {"role": m["role"], "content": text}
+        if i in with_images:
+            item["images"] = [base64.b64encode((paths.FILES / safe(n)).read_bytes()).decode() for n in m["images"]]
+        out.append(item)
+    return out
+
+
+def model_info(name):
+    return next((m for m in ollama.models() if m["name"] == name), None)
+
+
+@app.post("/api/chat")
+def chat():
+    body = request.json or {}
+    model = body.get("model", "")
+    try:
+        messages = build_messages(body.get("messages", []))
+    except (OSError, ValueError) as e:
+        return jsonify(error=f"Не удалось прочитать вложение: {e}"), 400
+    cfg = settings.load()
+
+    def gen():
+        if not ollama.version():
+            yield line(t="status", d="Запускаю Ollama…")
+            if not ollama.ensure_running():
+                yield line(t="error", d="Ollama не найдена. Установите её с ollama.com — дальше Silm запустит её сама.")
+                return
+        info = model_info(model)
+        if not info:
+            yield line(t="error", d=f"Модели {model} нет в Ollama — скачайте её в настройках.")
+            return
+        if any(m.get("images") for m in messages) and not info["vision"]:
+            yield line(t="status", d="Эта модель не видит картинки — она ответит только на текст.")
+            for m in messages:
+                m.pop("images", None)
+        yield from acquire_gpu("рисуется картинка")
+        try:
+            yield line(t="status", d="Загружаю модель…")
+            think = cfg["think"] if info["thinking"] else None
+            r = ollama.chat(model, messages, think=think, num_ctx=cfg["context_tokens"])
+            if not r.ok:
+                yield line(t="error", d=f"Ollama: {ollama._error_text(r)}")
+                return
+            with r:
+                for raw in r.iter_lines():
+                    if not raw:
+                        continue
+                    part = json.loads(raw)
+                    if part.get("error"):
+                        yield line(t="error", d=f"Ollama: {part['error']}")
+                        return
+                    msg = part.get("message") or {}
+                    if msg.get("thinking"):
+                        yield line(t="think", d=msg["thinking"])
+                    if msg.get("content"):
+                        yield line(t="text", d=msg["content"])
+                    if part.get("done"):
+                        break
+            yield line(t="done")
+        except Exception as e:  # noqa: BLE001
+            log.exception("Чат оборвался")
+            yield line(t="error", d=f"Связь с Ollama прервалась: {e}")
+        finally:
+            gpu_lock.release()
+
+    return stream(gen())
+
+
+# ---------- Картинки ----------
+
+def translate(text, cfg):
+    """Перевести описание на английский через Дизайнера и сразу выгрузить модель."""
+    names = [m["name"] for m in ollama.models()]
+    model = cfg["designer_model"] if cfg["designer_model"] in names else (names[0] if names else None)
+    if not model:
+        raise RuntimeError("нет языковой модели")
+    info = model_info(model)
+    msgs = [{"role": "system", "content": settings.prompt("image")}, {"role": "user", "content": text}]
+    r = ollama.chat(model, msgs, think=False if info and info["thinking"] else None, keep_alive=0,
+                    stream=False, timeout=180, num_ctx=4096)
+    if not r.ok:
+        raise RuntimeError(ollama._error_text(r))
+    out = ((r.json().get("message") or {}).get("content") or "").strip().strip('"').strip()
+    out = re.sub(r"(?is)^.*?</think>", "", out).strip()
+    if not out:
+        raise RuntimeError("пустой ответ")
+    return out.splitlines()[0][:900] if len(out) > 900 else out
+
+
+@app.post("/api/image")
+def api_image():
+    body = request.json or {}
+    prompt = (body.get("prompt") or "").strip()
+    ratio = body.get("ratio", "1:1")
+    cfg = settings.load()
+    mid = body.get("model") or cfg["image_model"]
+    seed = body.get("seed")
+    IMAGE_CANCEL.clear()
+
+    def gen():
+        if not images.engine_status()["installed"]:
+            yield line(t="error", d="Движок картинок не установлен — откройте настройки и нажмите «Установить».")
+            return
+        if not images.model_ready(mid):
+            yield line(t="error", d="Модель картинок не скачана — откройте настройки.")
+            return
+        final = prompt
+        if body.get("prompt_en"):
+            final = body["prompt_en"]
+        elif cfg["translate"] and CYRILLIC.search(prompt):
+            yield line(t="status", d="Перевожу описание через Дизайнера…")
+            try:
+                if not ollama.ensure_running():
+                    raise RuntimeError("Ollama не запущена")
+                final = translate(prompt, cfg)
+            except Exception as e:  # noqa: BLE001
+                log.warning("Перевод не вышел: %s", e)
+                yield line(t="status", d="Перевести не получилось — рисую по исходному описанию")
+        yield line(t="prompt", d=final)
+        yield from acquire_gpu("отвечает Дизайнер")
+        events = queue.Queue()
+        result = {}
+        worker = None
+        name = new_name("png")
+        try:
+            yield line(t="status", d="Освобождаю видеопамять…")
+            ollama.unload_all()
+            yield line(t="status", d="Загружаю модель картинок…")
+
+            def work():
+                try:
+                    result["info"] = images.generate(mid, final, ratio, paths.FILES / name, events.put, IMAGE_CANCEL, seed)
+                except tasks.Cancelled:
+                    result["cancelled"] = True
+                except Exception as e:  # noqa: BLE001
+                    result["error"] = str(e)
+                finally:
+                    events.put(None)
+
+            worker = threading.Thread(target=work, daemon=True, name="sd-generate")
+            worker.start()
+            while True:
+                ev = events.get()
+                if ev is None:
+                    break
+                yield line(**ev)
+        except GeneratorExit:
+            IMAGE_CANCEL.set()
+            raise
+        finally:
+            if worker is not None:
+                worker.join(15)  # не отдаём видеокарту, пока sd-cli не вышел
+            gpu_lock.release()
+        if result.get("cancelled"):
+            yield line(t="error", d="Остановлено")
+        elif result.get("error"):
+            yield line(t="error", d=result["error"])
+        else:
+            yield line(t="done", name=name, prompt=final, **result["info"])
+
+    return stream(gen())
+
+
+@app.post("/api/image/cancel")
+def image_cancel():
+    IMAGE_CANCEL.set()
+    return jsonify(ok=True)
+
+
+# ---------- примеры для обучения ----------
+
+@app.post("/api/dataset")
+def dataset_add():
+    body = request.json or {}
+    answer = (body.get("answer") or "").strip()
+    req = body.get("request") or {}
+    if not answer:
+        return jsonify(error="Пустой ответ"), 400
+    paths.DATASET_IMAGES.mkdir(parents=True, exist_ok=True)
+    imgs = []
+    for n in req.get("images") or []:
+        src = paths.FILES / safe(n)
+        if src.exists():
+            shutil.copyfile(src, paths.DATASET_IMAGES / src.name)
+            imgs.append(f"images/{src.name}")
+    user = {"role": "user", "content": req.get("text") or ""}
+    if imgs:
+        user["images"] = imgs
+    rec = {"id": uuid.uuid4().hex[:10], "created": time.strftime("%Y-%m-%dT%H:%M:%S"), "model": body.get("model"),
+           "edited": bool(body.get("edited")),
+           "messages": [{"role": "system", "content": settings.prompt("designer")}, user,
+                        {"role": "assistant", "content": answer}]}
+    with open(paths.DATASET / "designer.jsonl", "a", encoding="utf-8") as f:
+        f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+    return jsonify(count=dataset_count())
+
+
+# ---------- чаты ----------
+
+@app.get("/api/chats")
+def chats_list():
+    items = []
+    for f in paths.CHATS.glob("*.json"):
+        try:
+            c = json.loads(f.read_text("utf-8"))
+            items.append({"id": c["id"], "title": c.get("title") or "Новый чат", "updated": c.get("updated", 0)})
+        except (ValueError, KeyError, OSError):
+            continue
+    return jsonify(sorted(items, key=lambda c: -c["updated"]))
+
+
+@app.route("/api/chats/<cid>", methods=["GET", "PUT", "DELETE"])
+def chat_item(cid):
+    path = paths.CHATS / f"{safe(cid)}.json"
+    if request.method == "PUT":
+        c = request.json or {}
+        c["id"], c["updated"] = cid, time.time()
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(c, ensure_ascii=False), "utf-8")
+        tmp.replace(path)
+        return jsonify(ok=True)
+    if request.method == "DELETE":
+        path.unlink(missing_ok=True)
+        return jsonify(ok=True)
+    if not path.exists():
+        return jsonify(error="not found"), 404
+    return Response(path.read_text("utf-8"), mimetype="application/json")
+
+
+# ---------- запуск ----------
+
+class Server:
+    def __init__(self, port=0):
+        self.httpd = make_server("127.0.0.1", port, app, threaded=True)
+        self.port = self.httpd.server_port
+        self.url = f"http://127.0.0.1:{self.port}"
+        self.thread = threading.Thread(target=self.httpd.serve_forever, daemon=True, name="http")
+        self.thread.start()
+
+    def stop(self):
+        self.httpd.shutdown()
+
+
+def start(port=0):
+    paths.ensure()
+    srv = Server(port)
+    log.info("Сервер %s, данные в %s", srv.url, paths.HOME)
+    return srv

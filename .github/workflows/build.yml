@@ -1,0 +1,100 @@
+# Сборка Silm.exe на настоящем Windows.
+#
+# Пробная сборка: вкладка Actions → «Сборка Silm.exe» → Run workflow.
+#   Через ~10 минут exe появится внизу страницы запуска, в разделе Artifacts.
+# Выпуск версии: поднять номер в silm/__init__.py и запушить метку того же вида (v0.2.0).
+#   Тогда exe появится во вкладке Releases — оттуда его и скачивать.
+#
+# Перед выпуском собранный exe проверяет себя сам: сервер и защита API, снимок страницы
+# через Edge, установка движка картинок (sd-cli, список устройств) и открытие окна WebView2.
+name: Сборка Silm.exe
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+          cache: pip
+
+      - name: Номер в программе совпадает с меткой
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        run: |
+          ver=$(python -c "import silm; print(silm.__version__)")
+          if [ "v$ver" != "$GITHUB_REF_NAME" ]; then
+            echo "::error title=Выпуск остановлен::Метка $GITHUB_REF_NAME, а в silm/__init__.py — $ver. Поправь номер и запушь метку заново."
+            exit 1
+          fi
+
+      - name: Зависимости
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pyinstaller==6.22.3
+
+      - name: Код компилируется
+        run: python -m compileall -q silm run.py
+
+      - name: Сборка exe
+        run: pyinstaller silm.spec --noconfirm --clean
+
+      - name: Самопроверка exe (сервер, снимок через Edge, движок картинок)
+        timeout-minutes: 15
+        shell: pwsh
+        run: |
+          $env:SILM_HOME = "$env:RUNNER_TEMP\silm-home"
+          $p = Start-Process -FilePath dist\Silm.exe -ArgumentList '--selftest','--with-engine' -Wait -PassThru
+          Get-Content "$env:SILM_HOME\selftest.log"
+          if ($p.ExitCode -ne 0) {
+            Write-Host "--- silm.log ---"; Get-Content "$env:SILM_HOME\silm.log" -Tail 80
+            echo "::error title=Самопроверка не прошла::Подробности — в логе этого шага"
+            exit 1
+          }
+
+      - name: Окно программы открывается (WebView2)
+        timeout-minutes: 5
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $env:SILM_HOME = "$env:RUNNER_TEMP\silm-window"
+          $p = Start-Process -FilePath dist\Silm.exe -ArgumentList '--selftest-window' -Wait -PassThru
+          Get-Content "$env:SILM_HOME\selftest.log"
+          if ($p.ExitCode -ne 0) { Get-Content "$env:SILM_HOME\silm.log" -Tail 60; exit 1 }
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Silm-${{ github.ref_name }}
+          path: dist/Silm.exe
+          retention-days: 14
+
+      - name: Выпуск в Releases
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cat > notes.md <<'NOTES'
+          **Как запустить:** скачайте `Silm.exe` ниже и откройте. Устанавливать не нужно.
+
+          Если Windows покажет «Система Windows защитила ваш компьютер» — нажмите «Подробнее» → «Выполнить в любом случае»: у программы пока нет платной цифровой подписи.
+
+          Для Дизайнера нужна [Ollama](https://ollama.com/download). Модели, движок картинок и SDXL скачиваются из самой программы: «Модели и настройки».
+          Ваши чаты и модели лежат в `%LOCALAPPDATA%\Silm` — новая версия exe их не трогает.
+          NOTES
+          gh release create "$GITHUB_REF_NAME" dist/Silm.exe --title "Silm $GITHUB_REF_NAME" --notes-file notes.md

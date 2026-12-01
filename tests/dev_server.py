@@ -1,0 +1,27 @@
+"""Запуск Silm против имитаций: python tests/dev_server.py <порт silm> <порт ollama> <порт зеркала>.
+
+Подменяет адреса Ollama, движка и моделей на локальные — код программы не меняется.
+"""
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+os.environ.setdefault("SILM_HOME", "/tmp/silm-dev")
+
+from silm import images, ollama, server  # noqa: E402
+
+port, oport, mport = (int(x) for x in sys.argv[1:4])
+ollama.BASE = f"http://127.0.0.1:{oport}"
+mirror = f"http://127.0.0.1:{mport}"
+images.ENGINE_BASE = f"{mirror}/redirect/"
+images.ENGINE_FILES = ["sd-engine.zip", "cudart.zip"]
+images.CATALOG["sdxl"]["files"] = [("sd_xl_base_1.0.safetensors", f"{mirror}/redirect/sdxl.bin"),
+                                   ("sdxl_vae-fp16-fix.safetensors", f"{mirror}/f/vae.bin")]
+server.TOKEN = "test-token"
+from silm import logs, paths  # noqa: E402
+
+logs.setup()
+paths.ensure()
+srv = server.start(port)
+print("ready", srv.url, flush=True)
+srv.thread.join()

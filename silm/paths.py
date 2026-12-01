@@ -1,0 +1,60 @@
+"""Где лежат файлы программы.
+
+Ресурсы (интерфейс, исходные правила) едут внутри Silm.exe, а всё, что
+программа создаёт или скачивает (чаты, модели, движок, примеры для обучения),
+лежит в %LOCALAPPDATA%\\Silm — так обновление exe ничего не стирает.
+SILM_HOME переопределяет эту папку (для проверок и переносной версии).
+"""
+import os
+import sys
+from pathlib import Path
+
+from . import APP_NAME
+
+FROZEN = bool(getattr(sys, "frozen", False))
+WINDOWS = os.name == "nt"
+
+
+def resource(*parts):
+    base = getattr(sys, "_MEIPASS", None) or Path(__file__).resolve().parent.parent
+    return Path(base).joinpath(*parts)
+
+
+def _home():
+    if os.environ.get("SILM_HOME"):
+        return Path(os.environ["SILM_HOME"])
+    if WINDOWS:
+        local = os.environ.get("LOCALAPPDATA") or str(Path.home() / "AppData" / "Local")
+        return Path(local) / APP_NAME
+    return Path.home() / ".local" / "share" / APP_NAME.lower()
+
+
+HOME = _home()
+CHATS = HOME / "chats"
+FILES = HOME / "files"
+ENGINE = HOME / "engine" / "sd"
+IMAGE_MODELS = HOME / "models" / "image"
+DATASET = HOME / "dataset"
+DATASET_IMAGES = DATASET / "images"
+PROMPTS = HOME / "prompts"
+TMP = HOME / "tmp"
+LOG = HOME / "silm.log"
+SETTINGS = HOME / "settings.json"
+
+
+def ensure():
+    for d in (CHATS, FILES, ENGINE, IMAGE_MODELS, DATASET_IMAGES, PROMPTS, TMP):
+        d.mkdir(parents=True, exist_ok=True)
+
+
+def clean_tmp(max_age=3600):
+    """Убрать старые профили браузера для снимков и забытые файлы описаний."""
+    import shutil
+    import time
+    now = time.time()
+    for p in TMP.glob("*"):
+        try:
+            if now - p.stat().st_mtime > max_age and (p.name.startswith(("shot-", "prompt-", "negative-"))):
+                shutil.rmtree(p, ignore_errors=True) if p.is_dir() else p.unlink(missing_ok=True)
+        except OSError:
+            pass
