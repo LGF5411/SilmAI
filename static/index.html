@@ -562,6 +562,7 @@ function noticeHtml() {
         + (busy ? '' : `<div class="acts"><button class="btn primary" data-install-images>${ico('dl')}Скачать всё</button><button class="btn" data-go="models">Подробнее</button></div>`)
         + (te ? taskHtml(te, 'Движок') : '') + (tm ? taskHtml(tm, im.title) : '') + `</div></div>`;
     }
+    if (eng.driver === false) return `<div class="notice">${ico('warn')}<div>Нет драйвера NVIDIA — без него движок картинок не запускается. Установите драйвер видеокарты и перезапустите SilmAI.<div class="acts"><button class="btn primary" data-url="https://www.nvidia.com/drivers">${ico('ext')}Драйверы NVIDIA</button></div></div></div>`;
     if (!eng.gpu) return `<div class="notice">${ico('warn')}<div>Движок не нашёл видеокарту NVIDIA — картинки будут рисоваться на процессоре, очень долго. Обновите драйвер видеокарты и перезапустите SilmAI.</div></div>`;
     return '';
   }
@@ -771,7 +772,7 @@ function renderModels() {
   const engRun = te && te.state === 'running';
   h += `<div class="sec"><h2>${ico('img')}Картинки</h2><p class="lead">Движок stable-diffusion.cpp рисует на видеокарте. Каждая картинка — отдельный запуск, после него видеопамять свободна для Дизайнера.</p>`;
   h += `<div class="row">${ico('chip', eng.installed ? 'ok' : 'off')}<div class="what"><b>Движок картинок</b><p>${eng.installed ? (eng.outdated ? 'установлена старая версия' : 'установлен') : `не установлен · ≈ ${size(eng.size)}`}</p>`
-    + (eng.installed ? `<div class="facts">${eng.gpu ? `<span>${ico('chip')}${esc(eng.gpu)}</span>` : `<span class="no">${ico('warn')}видеокарта не найдена — рисование будет на процессоре</span>`}</div>` : '') + `</div>`
+    + (eng.installed ? `<div class="facts">${eng.gpu ? `<span>${ico('chip')}${esc(eng.gpu)}</span>` : eng.driver === false ? `<span class="no">${ico('warn')}нет драйвера NVIDIA — движок не запустится</span>` : `<span class="no">${ico('warn')}видеокарта не найдена — рисование будет на процессоре</span>`}</div>` : '') + `</div>`
     + `<div class="acts">${engRun ? '' : !eng.installed ? `<button class="btn primary" data-task='{"kind":"engine"}'>${ico('dl')}Установить</button>` : eng.outdated ? `<button class="btn" data-task='{"kind":"engine"}'>${ico('dl')}Обновить</button>` : ''}</div>${taskHtml(te)}</div>`;
   h += `<div class="sub">Модели</div>`;
   for (const m of im.models) {

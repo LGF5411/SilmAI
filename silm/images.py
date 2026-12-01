@@ -21,6 +21,18 @@ from .tasks import Cancelled, download, remote_size
 
 log = logging.getLogger("silm.images")
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+# Windows: процесс не стартовал — нет нужной .dll. У sd-cli (сборка CUDA) это nvcuda.dll из драйвера NVIDIA.
+DLL_NOT_FOUND = 0xC0000135
+NO_DRIVER = ("Нет драйвера NVIDIA — без него движок картинок не запускается. "
+             "Установите драйвер видеокарты с nvidia.com и перезапустите SilmAI.")
+
+
+class NoDriver(RuntimeError):
+    pass
+
+
+def _no_dll(code):
+    return code is not None and (code & 0xFFFFFFFF) == DLL_NOT_FOUND
 
 # Версия движка закреплена: файлы и ключи командной строки проверены для неё.
 ENGINE_TAG = "master-1158-b3319c0"
@@ -71,7 +83,8 @@ def engine_status():
     meta = _meta()
     installed = (paths.ENGINE / EXE_NAME).exists() and bool(meta)
     return {"installed": installed, "tag": meta.get("tag"), "outdated": installed and meta.get("tag") != ENGINE_TAG,
-            "gpu": meta.get("gpu"), "devices": meta.get("devices", []), "size": ENGINE_SIZE}
+            "gpu": meta.get("gpu"), "devices": meta.get("devices", []), "driver": meta.get("driver", True),
+            "size": ENGINE_SIZE}
 
 
 def install_engine(task):
@@ -110,19 +123,42 @@ def install_engine(task):
     for z in zips:
         z.unlink(missing_ok=True)
     task.progress(total, total, "Проверяю видеокарту")
-    devices = list_devices()
-    gpu = next((d for n, d in devices if not n.upper().startswith("CPU")), None)
-    meta = {"tag": ENGINE_TAG, "installed": int(time.time()), "devices": devices, "gpu": gpu}
+    meta = {"tag": ENGINE_TAG, "installed": int(time.time())}
+    meta.update(_probe())
     (paths.ENGINE / "engine.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2), "utf-8")
-    log.info("Движок установлен: %s, устройства %s", ENGINE_TAG, devices)
+    log.info("Движок установлен: %s, устройства %s, драйвер %s", ENGINE_TAG, meta["devices"], meta["driver"])
+
+
+def _probe():
+    """Какие устройства видит движок. Без драйвера NVIDIA движок не стартует — это не ошибка установки."""
+    try:
+        devices = list_devices()
+    except NoDriver:
+        return {"devices": [], "gpu": None, "driver": False}
+    gpu = next((d for n, d in devices if not n.upper().startswith("CPU")), None)
+    return {"devices": devices, "gpu": gpu, "driver": True}
+
+
+def refresh_devices():
+    """При запуске программы: если видеокарту ещё не видели (например, драйвер поставили позже) — спросить снова."""
+    st = engine_status()
+    if not st["installed"] or (st["devices"] and st["driver"]):
+        return
+    meta = _meta()
+    meta.update(_probe())
+    (paths.ENGINE / "engine.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2), "utf-8")
 
 
 def list_devices():
     try:
         out = subprocess.run([str(paths.ENGINE / EXE_NAME), "--list-devices"], cwd=paths.ENGINE, capture_output=True,
-                             stdin=subprocess.DEVNULL, timeout=120, creationflags=NO_WINDOW)
-    except (OSError, subprocess.TimeoutExpired) as e:
+                             stdin=subprocess.DEVNULL, timeout=90, creationflags=NO_WINDOW)
+    except subprocess.TimeoutExpired as e:
+        raise RuntimeError("Движок не ответил за 90 секунд") from e
+    except OSError as e:
         raise RuntimeError(f"Движок не запустился: {e}") from e
+    if _no_dll(out.returncode):
+        raise NoDriver(NO_DRIVER)
     text = out.stdout.decode("utf-8", "replace")
     if out.returncode != 0:
         tail = (text + out.stderr.decode("utf-8", "replace")).strip().splitlines()[-5:]
@@ -255,6 +291,8 @@ def generate(mid, prompt, ratio, out, on_event, cancel, seed=None, negative=NEGA
         nf.unlink(missing_ok=True)
     if cancel.is_set():
         raise Cancelled()
+    if _no_dll(proc.returncode):
+        raise RuntimeError(NO_DRIVER)
     if proc.returncode != 0 or not out.exists():
         log.error("sd-cli код %s:\n%s", proc.returncode, "\n".join(tail))
         hint = " · ".join(list(tail)[-4:])

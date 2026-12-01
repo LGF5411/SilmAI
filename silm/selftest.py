@@ -100,8 +100,10 @@ def _engine():
     task = tasks.Task("engine", "engine", "selftest")
     images.install_engine(task)
     st = images.engine_status()
-    if not st["installed"] or not st["devices"]:
+    if not st["installed"] or (st["driver"] and not st["devices"]):
         raise RuntimeError(f"движок не готов: {st}")
+    if not st["driver"]:  # сборочная машина GitHub без NVIDIA: движок скачан и распакован, запуск сразу сообщил «нет драйвера»
+        return {"driver": False, "note": "нет драйвера NVIDIA — на сборочной машине это нормально"}
     return {"devices": st["devices"], "gpu": st["gpu"]}
 
 

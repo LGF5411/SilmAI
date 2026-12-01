@@ -41,6 +41,7 @@ def cleanup():
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else list(argv)
     logs.setup()
+    quiet_errors()
     paths.ensure()
     paths.clean_tmp()
     log.info("%s %s запускается, данные: %s", APP_NAME, __version__, paths.HOME)
@@ -75,11 +76,19 @@ def main(argv=None):
     return 0
 
 
+def quiet_errors():
+    """Windows: без системных окон «не найден файл .dll» и «программа не отвечает» — ни у SilmAI, ни у дочерних
+    процессов (режим наследуется). Иначе sd-cli на ПК без драйвера NVIDIA висел бы, ожидая нажатия «ОК»
+    в окне, которого никто не видит; теперь он сразу завершается с кодом 0xC0000135."""
+    if paths.WINDOWS:
+        import ctypes
+        sem_failcriticalerrors, sem_nogpfaulterrorbox, sem_noopenfileerrorbox = 0x0001, 0x0002, 0x8000
+        ctypes.windll.kernel32.SetErrorMode(sem_failcriticalerrors | sem_nogpfaulterrorbox | sem_noopenfileerrorbox)
+
+
 def _refresh_devices():
-    """Если движок установлен, а видеокарту ещё не спрашивали — спросить."""
-    st = images.engine_status()
-    if st["installed"] and not st["devices"]:
-        try:
-            images.list_devices()
-        except Exception:  # noqa: BLE001
-            log.warning("Список устройств не получен", exc_info=True)
+    """Если движок установлен, а видеокарту ещё не видели — спросить снова и запомнить."""
+    try:
+        images.refresh_devices()
+    except Exception:  # noqa: BLE001
+        log.warning("Список устройств не получен", exc_info=True)
