@@ -54,6 +54,23 @@ CATALOG = {
         "args": ["-m", "{sd_xl_base_1.0.safetensors}", "--vae", "{sdxl_vae-fp16-fix.safetensors}"],
         "steps": 28, "cfg": 6.0, "sampler": "dpm++2m", "scheduler": "karras",
     },
+    # Z-Image Turbo (Tongyi Lab, Apache 2.0): файлы и ключи — по docs/models/z_image.md закреплённой версии движка.
+    # Веса в оперативной памяти (--offload-to-cpu), на видеокарту — по очереди: так 12 ГБ хватает с запасом.
+    "zimage": {
+        "title": "Z-Image Turbo",
+        "note": "Фотореализм — быстрее и реалистичнее SDXL. Модель Tongyi Lab (Alibaba)",
+        "size": 10_225_000_000,
+        "files": [
+            ("z_image_turbo-Q8_0.gguf", HF + "leejet/Z-Image-Turbo-GGUF/resolve/main/z_image_turbo-Q8_0.gguf"),
+            ("Qwen3-4B-Instruct-2507-Q6_K.gguf",
+             HF + "unsloth/Qwen3-4B-Instruct-2507-GGUF/resolve/main/Qwen3-4B-Instruct-2507-Q6_K.gguf"),
+            ("ae.safetensors", HF + "Comfy-Org/z_image_turbo/resolve/main/split_files/vae/ae.safetensors"),
+        ],
+        "args": ["--diffusion-model", "{z_image_turbo-Q8_0.gguf}", "--llm", "{Qwen3-4B-Instruct-2507-Q6_K.gguf}",
+                 "--vae", "{ae.safetensors}", "--offload-to-cpu"],
+        "steps": 8, "cfg": 1.0, "sampler": None, "scheduler": None, "negative": False,
+        "facts": [{"icon": "bolt", "text": "8 шагов"}, {"icon": "doc", "text": "Apache 2.0"}],
+    },
 }
 CUSTOM_DEFAULTS = {"steps": 28, "cfg": 6.0, "sampler": "dpm++2m", "scheduler": "karras"}
 RATIOS = {"1:1": (1024, 1024), "3:2": (1216, 832), "2:3": (832, 1216), "16:9": (1344, 768), "9:16": (768, 1344)}
@@ -182,7 +199,7 @@ def models():
     for mid, m in CATALOG.items():
         d = _model_dir(mid)
         out.append({"id": mid, "title": m["title"], "note": m["note"], "size": m["size"], "custom": False,
-                    "installed": all((d / name).exists() for name, _ in m["files"])})
+                    "installed": all((d / name).exists() for name, _ in m["files"]), "facts": m.get("facts", [])})
     if paths.IMAGE_MODELS.exists():
         for f in sorted(paths.IMAGE_MODELS.iterdir()):
             if f.is_file() and f.suffix.lower() in CUSTOM_EXT:
@@ -237,9 +254,15 @@ def generate(mid, prompt, ratio, out, on_event, cancel, seed=None, negative=NEGA
     pf, nf = paths.TMP / f"prompt-{tag}.txt", paths.TMP / f"negative-{tag}.txt"
     pf.write_text(prompt, "utf-8")
     nf.write_text(negative, "utf-8")
-    cmd = [str(exe), *args, "--prompt-file", str(pf), "--negative-prompt-file", str(nf),
-           "-W", str(w), "-H", str(h), "--steps", str(p["steps"]), "--cfg-scale", str(p["cfg"]),
-           "--sampling-method", p["sampler"], "--scheduler", p["scheduler"], "-s", str(seed), "-o", str(out)]
+    cmd = [str(exe), *args, "--prompt-file", str(pf)]
+    if p.get("negative", True):  # при cfg 1 (Z-Image Turbo) отрицательное описание не используется
+        cmd += ["--negative-prompt-file", str(nf)]
+    cmd += ["-W", str(w), "-H", str(h), "--steps", str(p["steps"]), "--cfg-scale", str(p["cfg"])]
+    if p.get("sampler"):
+        cmd += ["--sampling-method", p["sampler"]]
+    if p.get("scheduler"):
+        cmd += ["--scheduler", p["scheduler"]]
+    cmd += ["-s", str(seed), "-o", str(out)]
     log.info("sd-cli %s %dx%d seed=%d", mid, w, h, seed)
     proc = subprocess.Popen(cmd, cwd=paths.ENGINE, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                             stderr=subprocess.STDOUT, creationflags=NO_WINDOW)

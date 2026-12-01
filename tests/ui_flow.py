@@ -152,7 +152,7 @@ with sync_playwright() as p:
     pg.click("[data-menu=model]")
     pg.wait_for_selector(".menu [data-model]")
     pg.screenshot(path=f"{OUT}/13-model-menu.png")
-    pg.click("[data-model='__image__']")
+    pg.click("[data-image-model='sdxl']")
     pg.click("[data-ratio='3:2']")
     pg.fill("#input", "Керамическая чашка кофе в мягком утреннем свете")
     pg.keyboard.press("Enter")
@@ -176,6 +176,63 @@ with sync_playwright() as p:
     pg.wait_for_function("document.querySelectorAll('img.result').length === 2", timeout=30000)
     ok("«Ещё вариант» без повторного перевода", len([e for e in jget("http://127.0.0.1:18434/log") if e.get("stream") is False]) == len(tr))
 
+    # --- удаление фона: кнопка под картинкой → скачать модель → вырезать (настоящая IS-Net на процессоре)
+    pg.click(".msg.ai >> nth=-1 >> [data-act=cut]")
+    pg.wait_for_selector("[data-cut-install]")
+    pg.screenshot(path=f"{OUT}/16-cut-need.png")
+    pg.click("[data-cut-install]")
+    pg.wait_for_selector("img.result.cut", timeout=120000)
+    time.sleep(0.4)
+    pg.screenshot(path=f"{OUT}/17-cut-done.png")
+    from PIL import Image as _I
+    cutname = pg.get_attribute("img.result.cut", "src").split("/")[-1]
+    with _I.open(f"{HOME}/files/{cutname}") as im:
+        ok("вырезанная картинка — PNG с прозрачностью того же размера", im.mode == "RGBA" and im.size == (1216, 832), f"{im.mode} {im.size}")
+    pg.click(".msg.ai >> nth=-1 >> [data-act=cutview]")
+    ok("«С фоном» показывает исходную картинку", pg.locator(".msg.ai >> nth=-1 >> img.result.cut").count() == 0)
+
+    # --- «без фона» в описании: рисуем на светлом ровном фоне и вырезаем сразу
+    pg.fill("#input", "Ёлка без фона, реалистичная")
+    pg.keyboard.press("Enter")
+    pg.wait_for_function("document.querySelectorAll('img.result.cut').length >= 1 && !document.querySelector('#msgs .gen')", timeout=60000)
+    p_used = pg.inner_text(".msg.ai >> nth=-1 >> .prompt-en")
+    ok("«без фона» → описание с ровным светлым фоном", "plain light grey" in p_used, p_used[:120])
+    cutname = pg.get_attribute(".msg.ai >> nth=-1 >> img.result", "src").split("/")[-1]
+    with _I.open(f"{HOME}/files/{cutname}") as im:
+        a = im.getchannel("A")
+        w, h = im.size
+        corner, center = a.getpixel((8, 8)), a.getpixel((w // 2, int(h * 0.55)))
+        ok("фон прозрачный, ёлка плотная", cutname.endswith("-cut.png") and corner < 20 and center > 235, f"угол {corner}, центр {center}")
+    time.sleep(0.4)
+    pg.screenshot(path=f"{OUT}/18-auto-cut.png")
+
+    # --- Z-Image Turbo: выбор в меню, скачивание трёх файлов, свои ключи движка
+    pg.click("[data-menu=model]")
+    pg.wait_for_selector(".menu [data-image-model='zimage']")
+    pg.screenshot(path=f"{OUT}/19-image-models-menu.png")
+    pg.click("[data-image-model='zimage']")
+    pg.wait_for_selector("[data-install-images]")
+    pg.click("[data-install-images]")
+    pg.wait_for_function("S.st.images.models.some(m => m.id === 'zimage' && m.installed)", timeout=60000)
+    ok("Z-Image Turbo скачана (три файла)", all(os.path.exists(f"{HOME}/models/image/zimage/{f}") for f in
+                                                 ("z_image_turbo-Q8_0.gguf", "Qwen3-4B-Instruct-2507-Q6_K.gguf", "ae.safetensors")))
+    pg.fill("#input", "Керамическая чашка кофе в мягком утреннем свете")
+    pg.keyboard.press("Enter")
+    pg.wait_for_function("!document.querySelector('#msgs .gen') && document.querySelectorAll('img.result').length >= 4", timeout=60000)
+    args = json.loads(open("/tmp/fake-sd-args.log", encoding="utf-8").read().splitlines()[-1])
+    ok("Z-Image: diffusion-model + llm + vae + offload, 8 шагов, cfg 1, без negative и sampler",
+       "--diffusion-model" in args and "--llm" in args and "--offload-to-cpu" in args and args[args.index("--steps") + 1] == "8"
+       and args[args.index("--cfg-scale") + 1] == "1.0" and "--negative-prompt-file" not in args and "--sampling-method" not in args, str(args))
+    time.sleep(0.4)
+    pg.screenshot(path=f"{OUT}/20-zimage-done.png")
+    pg.click(".nav [data-go=models]")
+    pg.wait_for_selector("#pageCol .row")
+    pg.evaluate("""() => { const el = [...document.querySelectorAll('#pageCol .sub')].find(e => e.textContent.includes('Модели'));
+                          const pane = document.querySelector('#page'); pane.scrollTop = el.offsetTop - 120; }""")
+    time.sleep(0.3)
+    pg.screenshot(path=f"{OUT}/21-models-images.png")
+    pg.click(".chat-row >> nth=0")
+
     # --- широкий экран
     pg.set_viewport_size({"width": 1920, "height": 1080})
     pg.goto(URL)  # как после перезапуска программы
@@ -185,6 +242,7 @@ with sync_playwright() as p:
     pg.screenshot(path=f"{OUT}/16-home-1920.png")
     pg.click(".chat-row >> nth=-1")
     pg.frame_locator("#frame").locator("h1").wait_for(timeout=10000)
+    ok("после перезапуска вырезанная картинка на месте", pg.locator("img.result.cut").count() >= 1)
     ok("предпросмотр на 1920 показывает страницу", pg.frame_locator("#frame").locator("h1").inner_text() == "Kohv, mis ei kiirusta")
     ok("старый чат помнит проект", pg.evaluate(f"S.chat.project === '{pid}'"))
     time.sleep(0.4)

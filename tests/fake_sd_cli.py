@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 """Имитация sd-cli: тот же вывод прогресса (\\r, MB/s, it/s), что у настоящего движка, и PNG на выходе."""
+import json
+import os
 import sys
 import time
 
@@ -14,6 +16,8 @@ if "--list-devices" in sys.argv:
     print("CPU\tFake CPU")
     sys.exit(0)
 
+with open(os.environ.get("FAKE_SD_LOG", "/tmp/fake-sd-args.log"), "a", encoding="utf-8") as f:
+    f.write(json.dumps(sys.argv[1:], ensure_ascii=False) + "\n")
 steps = int(arg("--steps", "20"))
 out = arg("-o", "output.png")
 prompt = open(arg("--prompt-file"), encoding="utf-8").read()
@@ -30,14 +34,20 @@ for i in range(1, steps + 1):
 print("[INFO ] decoding 1 latents", flush=True)
 from PIL import Image, ImageDraw  # noqa: E402
 
-im = Image.new("RGB", (w, h))
-px = im.load()
-for y in range(h):
-    for x in range(0, w, 4):
-        c = (int(180 + 60 * x / w), int(150 + 70 * y / h), 120)
-        for dx in range(4):
-            if x + dx < w:
-                px[x + dx, y] = c
-ImageDraw.Draw(im).text((24, 24), prompt[:80], fill=(40, 40, 40))
+if "plain" in prompt and "background" in prompt:  # просьба «без фона»: предмет на ровном светлом фоне
+    im = Image.new("RGB", (w, h), (226, 226, 224))
+    d = ImageDraw.Draw(im)
+    d.polygon([(w // 2, h // 8), (w // 4, h * 3 // 4), (w * 3 // 4, h * 3 // 4)], fill=(34, 92, 52))
+    d.rectangle([w // 2 - w // 40, h * 3 // 4, w // 2 + w // 40, h * 7 // 8], fill=(92, 60, 36))
+else:
+    im = Image.new("RGB", (w, h))
+    px = im.load()
+    for y in range(h):
+        for x in range(0, w, 4):
+            c = (int(180 + 60 * x / w), int(150 + 70 * y / h), 120)
+            for dx in range(4):
+                if x + dx < w:
+                    px[x + dx, y] = c
+    ImageDraw.Draw(im).text((24, 24), prompt[:80], fill=(40, 40, 40))
 im.save(out)
 print(f"[INFO ] save result image to '{out}'", flush=True)

@@ -1,0 +1,121 @@
+"""Удаление фона: IS-Net general-use (DIS, Apache-2.0; ONNX из релизов rembg) через ONNX Runtime на процессоре.
+
+Видеокарту не трогает, ~1 ГБ памяти и около секунды на картинку. Модель скачивается из программы один раз.
+BiRefNet пробовали: на 1024² ему не хватило 7,5 ГБ памяти — для домашнего ПК слишком тяжело.
+Края чистятся оценкой цвета переднего плана (blur fusion, Germer et al. — как refine_foreground в BiRefNet),
+иначе хвоя или волосы, снятые на тёмном фоне, остались бы с тёмной каймой.
+Чище всего вырезается предмет на ровном светлом фоне — так и рисуем, когда просят «без фона».
+"""
+import logging
+import re
+import threading
+
+from . import paths
+from .tasks import download
+
+log = logging.getLogger(__name__)
+
+MODEL = {
+    "title": "IS-Net",
+    "file": "isnet-general-use.onnx",
+    "url": "https://github.com/danielgatis/rembg/releases/download/v0.0.0/isnet-general-use.onnx",
+    "size": 178_648_008,
+}
+SIDE = 1024
+MEAN = (0.485, 0.456, 0.406)  # std = 1 — так обучали IS-Net
+ALPHA_LO, ALPHA_HI = 0.05, 0.9  # почти прозрачное — в ноль, почти плотное — в плотное: меньше «дымки» внутри предмета
+# Просьба «без фона» в описании картинки: после рисования фон убирается сам
+WANTS_CUT = re.compile(r"без\s+фона|прозрачн\w*\s+фон|фон\w*\s+прозрачн|вырез|без\s+заднего\s+плана|"
+                       r"transparent|no\s+background|without\s+(a\s+)?background|cut[\s-]?out|remove\s+(the\s+)?background",
+                       re.I)
+
+_lock = threading.Lock()
+_session = None
+
+
+def model_path():
+    return paths.CUTOUT / MODEL["file"]
+
+
+def status():
+    return {"installed": model_path().exists(), "title": MODEL["title"], "size": MODEL["size"]}
+
+
+def install(task):
+    paths.CUTOUT.mkdir(parents=True, exist_ok=True)
+    task.progress(0, MODEL["size"], "Скачиваю модель удаления фона")
+    download(MODEL["url"], model_path(), task, 0, MODEL["size"])
+
+
+def _get_session():
+    global _session
+    if _session is None:
+        import onnxruntime as ort
+        opts = ort.SessionOptions()
+        opts.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
+        opts.enable_cpu_mem_arena = False  # без запаса памяти «на потом»: пик ниже, после работы память возвращается
+        opts.enable_mem_pattern = False
+        _session = ort.InferenceSession(str(model_path()), opts, providers=["CPUExecutionProvider"])
+        log.info("Модель удаления фона загружена")
+    return _session
+
+
+def _box_blur(a, r):
+    """Среднее по квадрату r×r (как cv2.blur), края — отражением. a: H×W×C float32."""
+    import numpy as np
+    h, w = a.shape[:2]
+    lo, hi = r // 2, r - 1 - r // 2
+    p = np.pad(a, ((lo, hi), (lo, hi), (0, 0)), mode="reflect")
+    s = np.zeros((p.shape[0] + 1, p.shape[1] + 1, p.shape[2]), np.float64)
+    s[1:, 1:] = p.cumsum(0).cumsum(1)  # s[i, j] — сумма p[:i, :j]
+    out = s[r:r + h, r:r + w] - s[0:h, r:r + w] - s[r:r + h, 0:w] + s[0:h, 0:w]
+    return (out / float(r * r)).astype(np.float32)
+
+
+def _fg_pass(image, fg, bg, alpha, r):
+    blurred_alpha = _box_blur(alpha, r)
+    blurred_fg = _box_blur(fg * alpha, r) / (blurred_alpha + 1e-5)
+    blurred_bg = _box_blur(bg * (1 - alpha), r) / ((1 - blurred_alpha) + 1e-5)
+    out = blurred_fg + alpha * (image - alpha * blurred_fg - (1 - alpha) * blurred_bg)
+    import numpy as np
+    return np.clip(out, 0, 1), blurred_bg
+
+
+def refine_foreground(image, alpha):
+    fg, blurred_bg = _fg_pass(image, image, image, alpha, 90)
+    return _fg_pass(image, fg, blurred_bg, alpha, 6)[0]
+
+
+def cut(src, dst):
+    """Вырезать главный предмет: dst — PNG с прозрачным фоном того же размера, что src."""
+    import numpy as np
+    from PIL import Image
+
+    if not model_path().exists():
+        raise RuntimeError("Модель удаления фона не скачана")
+    with _lock:
+        img = Image.open(src).convert("RGB")
+        w, h = img.size
+        x = np.asarray(img.resize((SIDE, SIDE), Image.BILINEAR), dtype=np.float32)
+        x = (x / max(float(x.max()), 1e-6) - np.array(MEAN, np.float32)).transpose(2, 0, 1)[None]
+        sess = _get_session()
+        pred = sess.run(None, {sess.get_inputs()[0].name: np.ascontiguousarray(x, np.float32)})[0]
+        mask = np.asarray(pred, np.float32).reshape(pred.shape[-2], pred.shape[-1])
+        lo, hi = float(mask.min()), float(mask.max())
+        mask = (mask - lo) / (hi - lo) if hi - lo > 1e-3 else np.zeros_like(mask)
+        mask = np.clip((mask - ALPHA_LO) / (ALPHA_HI - ALPHA_LO), 0, 1)
+        mask_img = Image.fromarray((mask * 255).astype(np.uint8)).resize((w, h), Image.BILINEAR)
+        alpha = np.asarray(mask_img, np.float32)[:, :, None] / 255.0
+        image = np.asarray(img, np.float32) / 255.0
+        fg = refine_foreground(image, alpha)
+        rgba = np.concatenate([fg, alpha], axis=2)
+        Image.fromarray((rgba * 255 + 0.5).astype(np.uint8), "RGBA").save(dst, "PNG")
+    covered = float(alpha.mean())
+    log.info("Фон убран: %s → %s, предмет занимает %.0f%%", src.name, dst.name, covered * 100)
+    return {"width": w, "height": h, "covered": round(covered, 3)}
+
+
+def unload():
+    global _session
+    with _lock:
+        _session = None

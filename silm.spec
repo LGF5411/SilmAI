@@ -39,7 +39,7 @@ a = Analysis(
     datas=datas,
     binaries=binaries,
     hiddenimports=["webview.platforms.winforms", "webview.platforms.edgechromium", "clr"],
-    excludes=["tkinter", "PyQt5", "PyQt6", "PySide2", "PySide6", "gi", "cefpython3", "PIL", "numpy"],
+    excludes=["tkinter", "PyQt5", "PyQt6", "PySide2", "PySide6", "gi", "cefpython3", "sympy", "matplotlib", "scipy"],
 )
 pyz = PYZ(a.pure)
 exe = EXE(

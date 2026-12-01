@@ -40,6 +40,7 @@ CHATS = HOME / "chats"
 FILES = HOME / "files"
 ENGINE = HOME / "engine" / "sd"
 IMAGE_MODELS = HOME / "models" / "image"
+CUTOUT = HOME / "models" / "cutout"
 DATASET = HOME / "dataset"
 DATASET_IMAGES = DATASET / "images"
 PROMPTS = HOME / "prompts"
@@ -51,7 +52,7 @@ SETTINGS = HOME / "settings.json"
 
 
 def ensure():
-    for d in (CHATS, FILES, ENGINE, IMAGE_MODELS, DATASET_IMAGES, PROMPTS, PROJECTS, SKILLS, TMP):
+    for d in (CHATS, FILES, ENGINE, IMAGE_MODELS, CUTOUT, DATASET_IMAGES, PROMPTS, PROJECTS, SKILLS, TMP):
         d.mkdir(parents=True, exist_ok=True)
 
 

@@ -8,7 +8,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 os.environ.setdefault("SILM_HOME", "/tmp/silm-dev")
 
-from silm import images, ollama, server  # noqa: E402
+from silm import cutout, images, ollama, server  # noqa: E402
 
 port, oport, mport = (int(x) for x in sys.argv[1:4])
 ollama.BASE = f"http://127.0.0.1:{oport}"
@@ -17,6 +17,10 @@ images.ENGINE_BASE = f"{mirror}/redirect/"
 images.ENGINE_FILES = ["sd-engine.zip", "cudart.zip"]
 images.CATALOG["sdxl"]["files"] = [("sd_xl_base_1.0.safetensors", f"{mirror}/redirect/sdxl.bin"),
                                    ("sdxl_vae-fp16-fix.safetensors", f"{mirror}/f/vae.bin")]
+images.CATALOG["zimage"]["files"] = [("z_image_turbo-Q8_0.gguf", f"{mirror}/f/zimage.bin"),
+                                     ("Qwen3-4B-Instruct-2507-Q6_K.gguf", f"{mirror}/f/qwen.bin"),
+                                     ("ae.safetensors", f"{mirror}/f/vae.bin")]
+cutout.MODEL["url"] = f"{mirror}/redirect/isnet-general-use.onnx"
 server.TOKEN = "test-token"
 from silm import logs, paths  # noqa: E402
 

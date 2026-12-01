@@ -24,6 +24,7 @@ html,body{height:100%;margin:0}
 body{font:14.5px/1.6 Onest,"Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;color:var(--ink);isolation:isolate;
   display:grid;grid-template-columns:232px minmax(0,1fr);overflow:hidden;-webkit-font-smoothing:antialiased}
 body.has-preview{grid-template-columns:232px minmax(440px,.85fr) minmax(0,1.15fr)}
+body.in-page{grid-template-columns:232px minmax(0,1fr)}
 body.in-page .main,body.in-page .preview{display:none!important}
 button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
 button:disabled{cursor:default}
@@ -190,9 +191,11 @@ code{font:12.5px/1.5 "Cascadia Mono",Consolas,monospace;background:rgba(13,27,36
 .think .chev{width:13px;height:13px;transition:transform .2s var(--ease)}
 .think.open .chev{transform:rotate(90deg)}
 .think-body{margin-top:8px;padding-left:13px;border-left:2px solid var(--line);color:var(--muted);font-size:13px;line-height:1.6;white-space:pre-wrap;max-height:280px;overflow:auto}
+.result.cut{background:repeating-conic-gradient(#e4e9ec 0 25%,#fff 0 50%) 0 0/20px 20px}
+.cutneed .notice{margin-top:12px}
 .result{display:block;max-width:100%;max-height:600px;width:auto;height:auto;border-radius:14px;cursor:zoom-in;background:rgba(255,255,255,.5);
   box-shadow:0 16px 44px rgba(20,50,70,.16)}
-.acts-row{display:flex;flex-wrap:wrap;gap:16px;margin-top:11px;font-size:13px;color:var(--muted)}
+.acts-row{display:flex;flex-wrap:wrap;gap:8px 16px;margin-top:11px;font-size:13px;color:var(--muted)}
 .acts-row button{color:inherit;display:inline-flex;align-items:center;gap:6px}
 .acts-row button:hover{color:var(--ink)}
 .acts-row .done{color:var(--ok);display:inline-flex;align-items:center;gap:6px}
@@ -336,6 +339,8 @@ textarea.field.short{min-height:110px}
   <symbol id="i-doc" viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6V3ZM14 3v4h4M9 12h6M9 16h6"/></symbol>
   <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 5v14l12-7L7 5Z"/></symbol>
   <symbol id="i-pen" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16v4ZM14 6l4 4"/></symbol>
+  <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13 2 4 14h7l-1 8 9-12h-7l1-8Z"/></symbol>
+  <symbol id="i-scissors" viewBox="0 0 24 24"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M20 4 8.1 15.9M14.5 14.5 20 20M8.1 8.1 12 12"/></symbol>
   <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M2 12h3M19 12h3M4.9 19.1 7 17M17 7l2.1-2.1"/></symbol>
 </svg>
 
@@ -400,7 +405,8 @@ const BUILTIN = [
   {id: 'image', icon: 'globe', name: 'Описания для картинок', note: 'Как Дизайнер переводит ваше описание для модели картинок.', short: true},
 ];
 const S = {st: null, prompts: null, chats: [], projects: [], skills: [], chat: null, busy: false, status: '', prog: null, abort: null,
-  pending: [], preview: null, vp: 'desktop', ratio: '1:1', view: 'chat', proj: null, edit: null, think: new Set(), confirm: null, menu: null};
+  pending: [], preview: null, vp: 'desktop', ratio: '1:1', view: 'chat', proj: null, edit: null, think: new Set(), confirm: null, menu: null,
+  cutting: null, pendingCut: null};
 
 /* ---------- данные ---------- */
 const models = () => S.st?.ollama.models || [];
@@ -524,8 +530,12 @@ function menuHtml() {
   const c = S.chat;
   if (S.menu === 'model') {
     const items = models().map(m => `<button class="it" data-model="${esc(m.name)}">${ico('eye')}<span><b>Дизайнер · ${esc(m.name)}</b><span class="facts">${modelFacts(m)}</span></span>${m.name === c.model ? ico('check', 'check') : ''}</button>`);
-    const im = imgModel();
-    items.push(`<button class="it" data-model="${IMG}">${ico('img')}<span><b>Картинки · ${esc(im?.title || 'SDXL')}</b><span class="facts">${imagesReady() ? `<span>${ico('check')}готовы</span>` : `<span class="no">${ico('warn')}нужно скачать</span>`}</span></span>${isImg() ? ico('check', 'check') : ''}</button>`);
+    for (const im of S.st.images.models) {
+      const ready = im.installed && S.st.images.engine.installed;
+      const facts = (ready ? `<span>${ico('check')}готова</span>` : `<span class="no">${ico('dl')}нужно скачать · ${size(im.size + (S.st.images.engine.installed ? 0 : S.st.images.engine.size))}</span>`)
+        + (im.facts || []).map(f => `<span>${ico(f.icon)}${esc(f.text)}</span>`).join('');
+      items.push(`<button class="it" data-image-model="${esc(im.id)}">${ico('img')}<span><b>Картинки · ${esc(im.title)}</b><span class="facts">${facts}</span></span>${isImg() && S.st.settings.image_model === im.id ? ico('check', 'check') : ''}</button>`);
+    }
     return `<div class="menu">${items.join('')}<div class="foot"><button class="it" data-go="models">${ico('dl')}Скачать другие модели</button></div></div>`;
   }
   if (S.menu === 'project') {
@@ -583,11 +593,16 @@ function noticeHtml() {
 function imageBody(m, i, last) {
   let html = '';
   if (m.images?.length) {
-    const n = m.images[0];
-    html += `<img class="result" src="/files/${n}" ${m.w ? `width="${m.w}" height="${m.h}"` : ''} data-zoom>`
-      + `<div class="acts-row"><button data-act="savepng" data-name="${n}">${ico('save')}Сохранить PNG</button>`
+    const cutShown = m.cut && m.view !== 'orig', n = cutShown ? m.cut : m.images[0];
+    const cutAct = m.cut ? `<button data-act="cutview" data-m="${i}">${ico(cutShown ? 'img' : 'scissors')}${cutShown ? 'С фоном' : 'Без фона'}</button>`
+      : S.cutting && S.cutting.chat === S.chat.id && S.cutting.i === i ? `<span class="status"><i class="dot"></i>Убираю фон…</span>`
+      : `<button data-act="cut" data-m="${i}">${ico('scissors')}Убрать фон</button>`;
+    html += `<img class="result ${cutShown ? 'cut' : ''}" src="/files/${n}" ${m.w ? `width="${m.w}" height="${m.h}"` : ''} data-zoom>`
+      + `<div class="acts-row"><button data-act="savepng" data-name="${n}">${ico('save')}Сохранить PNG</button>${cutAct}`
       + `<button data-act="again" data-m="${i}">${ico('loop')}Ещё вариант</button>`
       + `<button data-act="copyprompt" data-m="${i}">${ico('copy')}Скопировать описание</button></div>`;
+    if (m.cutNeed && !m.cut) html += `<div class="cutneed" data-cutneed="${i}">${cutNeedHtml(i)}</div>`;
+    if (m.cutError) html += `<div class="err">${ico('warn')}<span>${esc(m.cutError)}</span></div>`;
   } else if (last && S.busy) {
     const p = S.prog, pct = p ? Math.floor(p.step / p.steps * 100) : 0;
     const label = !p ? S.status : p.phase === 'load' ? `Загружаю модель картинок · ${pct}%` : `Рисую · шаг ${p.step} из ${p.steps}`;
@@ -595,6 +610,23 @@ function imageBody(m, i, last) {
   }
   if (m.prompt) html += `<div class="prompt-en">${ico('globe')}<span>${esc(m.prompt)}${m.seed ? ` · seed ${m.seed}` : ''}</span></div>`;
   return html;
+}
+function cutNeedHtml(i) {
+  const t = taskFor('cutout'), run = t && t.state === 'running';
+  return `<div class="notice calm">${ico('scissors')}<div>Чтобы убрать фон, один раз скачайте модель удаления фона (≈ ${size(S.st.cutout.size)}). Она работает на процессоре и видеопамять не занимает.`
+    + (run ? '' : `<div class="acts"><button class="btn primary" data-cut-install="${i}">${ico('dl')}Скачать и убрать фон</button></div>`)
+    + taskHtml(t) + `</div></div>`;
+}
+async function cutImage(i) {
+  const c = S.chat, m = c.messages[i];
+  if (!S.st.cutout.installed) { m.cutNeed = true; return renderMsgs(true); }
+  S.cutting = {chat: c.id, i}; delete m.cutError; renderMsgs(true);
+  let r; try { r = await post('/api/cutout', {name: m.images[0]}); } catch (e) { r = {error: e.message}; }
+  S.cutting = null;
+  if (r.need) m.cutNeed = true;
+  else if (r.error) m.cutError = r.error;
+  else { m.cut = r.name; m.view = 'cut'; delete m.cutNeed; }
+  if (S.chat === c) { renderMsgs(true); save(); } else post('/api/chats/' + c.id, c, 'PUT');
 }
 function msgHtml(m, i, last) {
   if (m.role === 'user') {
@@ -777,10 +809,15 @@ function renderModels() {
   h += `<div class="sub">Модели</div>`;
   for (const m of im.models) {
     const t = m.custom ? null : taskFor('image:' + m.id), run = t && t.state === 'running', main = m.id === set.image_model;
-    h += `<div class="row">${ico(m.installed ? (main ? 'check' : 'img') : 'dl', m.installed && main ? 'ok' : '')}<div class="what"><b>${esc(m.title)}</b>${main && m.installed ? ' <span class="tag">основная</span>' : ''}<p>${esc(m.note)}</p><div class="facts"><span>${ico('disk')}${size(m.size)}</span></div></div>`
+    h += `<div class="row">${ico(m.installed ? (main ? 'check' : 'img') : 'dl', m.installed && main ? 'ok' : '')}<div class="what"><b>${esc(m.title)}</b>${main && m.installed ? ' <span class="tag">основная</span>' : ''}<p>${esc(m.note)}</p><div class="facts"><span>${ico('disk')}${size(m.size)}</span>${(m.facts || []).map(f => `<span>${ico(f.icon)}${esc(f.text)}</span>`).join('')}</div></div>`
       + `<div class="acts">${m.installed ? (main ? '' : `<button class="btn quiet" data-main-image="${esc(m.id)}">Сделать основной</button>`) : run ? '' : `<button class="btn" data-task='${JSON.stringify({kind: 'image_model', id: m.id})}'>${ico('dl')}Скачать</button>`}</div>${taskHtml(t)}</div>`;
   }
   h += `<div class="row">${ico('folder')}<div class="what"><b>Свои модели</b><p>Файл SDXL в формате .safetensors положите в папку моделей — он появится в списке. Позже здесь будет и ваша дообученная модель.</p></div><div class="acts"><button class="btn quiet" data-folder="models">${ico('folder')}Открыть папку</button></div></div>`;
+  const co = st.cutout, tc = taskFor('cutout'), crun = tc && tc.state === 'running';
+  h += `<div class="sub">Удаление фона</div><div class="row">${ico('scissors', co.installed ? 'ok' : '')}<div class="what"><b>${esc(co.title)}</b>${co.installed ? ' <span class="tag">установлено</span>' : ''}`
+    + `<p>Вырезает главный предмет и делает PNG с прозрачным фоном: кнопка «Убрать фон» под картинкой или слова «без фона» в описании. Работает на процессоре — видеопамять остаётся картинкам и Дизайнеру.</p>`
+    + `<div class="facts"><span>${ico('disk')}${size(co.size)}</span><span>${ico('chip')}процессор</span><span>${ico('doc')}Apache 2.0</span></div></div>`
+    + `<div class="acts">${co.installed || crun ? '' : `<button class="btn" data-task='{"kind":"cutout"}'>${ico('dl')}Скачать</button>`}</div>${taskHtml(tc)}</div>`;
   h += optHtml('translate', 'Переводить русские описания', 'Модель картинок понимает английский. Дизайнер переведёт описание и сразу освободит видеопамять.') + `</div>`;
   h += `<div class="sec"><h2>${ico('book')}Обучение</h2><p class="lead">«В обучение» под ответом Дизайнера сохраняет пример: запрос, скриншот и правильный ответ — его можно поправить. Из этих примеров дообучим модель на ваш вкус.</p>`
     + `<div class="row">${ico('doc')}<div class="what"><b>Сохранено примеров: ${st.dataset}</b><p>${st.dataset >= 300 ? 'Хватит для первого дообучения.' : `Для первого дообучения нужно 300–500 — осталось ${Math.max(0, 300 - st.dataset)}.`}</p></div><div class="acts"><button class="btn quiet" data-folder="dataset">${ico('folder')}Открыть папку</button></div></div></div>`;
@@ -811,6 +848,10 @@ async function refresh() {
     if (!S.busy && !isImg() && !minfo(S.chat.model) && models().length && !S.chat.messages.length) S.chat.model = pickModel(S.chat.model);
     if (!S.menu) renderUnder();
     $('#notice').innerHTML = noticeHtml();
+    document.querySelectorAll('[data-cutneed]').forEach(el => { el.innerHTML = cutNeedHtml(+el.dataset.cutneed); });
+    if (S.pendingCut && S.st.cutout.installed && S.chat.id === S.pendingCut.chat && !S.busy) {
+      const i = S.pendingCut.i; S.pendingCut = null; cutImage(i);
+    }
   }
 }
 function schedule(now) {
@@ -907,7 +948,12 @@ async function sendImage(text, opts = {}) {
       if (p.t === 'status') { S.status = p.d; S.prog = null; }
       else if (p.t === 'prompt') a.prompt = p.d;
       else if (p.t === 'progress') S.prog = p;
-      else if (p.t === 'done') { a.images = [p.name]; a.prompt = p.prompt; a.seed = p.seed; a.w = p.width; a.h = p.height; }
+      else if (p.t === 'done') {
+        a.images = [p.name]; a.prompt = p.prompt; a.seed = p.seed; a.w = p.width; a.h = p.height;
+        if (p.cut) { a.cut = p.cut; a.view = 'cut'; }
+        if (p.cut_need) a.cutNeed = true;
+        if (p.cut_error) a.cutError = 'Не получилось убрать фон: ' + p.cut_error;
+      }
       else if (p.t === 'error') a.error = p.d;
       updateLast();
     });
@@ -1009,7 +1055,7 @@ document.addEventListener('keydown', e => {
 });
 
 document.addEventListener('click', async e => {
-  const t = e.target.closest('[data-go],[data-menu],[data-model],[data-set-project],[data-toggle-skill],[data-chat],[data-del],[data-act],[data-zoom],[data-unpin],[data-ratio],[data-vp],[data-setting],[data-task],[data-pull],[data-cancel],[data-url],[data-folder],[data-main-model],[data-main-image],[data-ollama-del],[data-ollama-start],[data-install-images],[data-new-project],[data-open-project],[data-save-project],[data-del-project],[data-new-in],[data-new-skill],[data-edit],[data-save-skill],[data-reset-skill],[data-del-skill],[data-skill-default],.zoom,#send,#attach');
+  const t = e.target.closest('[data-go],[data-menu],[data-model],[data-image-model],[data-cut-install],[data-set-project],[data-toggle-skill],[data-chat],[data-del],[data-act],[data-zoom],[data-unpin],[data-ratio],[data-vp],[data-setting],[data-task],[data-pull],[data-cancel],[data-url],[data-folder],[data-main-model],[data-main-image],[data-ollama-del],[data-ollama-start],[data-install-images],[data-new-project],[data-open-project],[data-save-project],[data-del-project],[data-new-in],[data-new-skill],[data-edit],[data-save-skill],[data-reset-skill],[data-del-skill],[data-skill-default],.zoom,#send,#attach');
   if (S.menu && !e.target.closest('.menu') && !(t && t.dataset.menu)) { S.menu = null; renderUnder(); }
   if (!t) return;
   const d = t.dataset;
@@ -1018,6 +1064,13 @@ document.addEventListener('click', async e => {
   if (t.id === 'attach') return $('#file').click();
   if (d.go) { if (d.go === 'new') return !S.busy && newChat(); return go(d.go); }
   if (d.menu) { S.menu = S.menu === d.menu ? null : d.menu; return renderUnder(); }
+  if (d.imageModel) {
+    if (S.busy) return;
+    S.chat.model = IMG; S.menu = null; S.pending = [];
+    if (S.st.settings.image_model !== d.imageModel) S.st.settings = await post('/api/settings', {image_model: d.imageModel});
+    renderUnder(); renderMsgs(true); return;
+  }
+  if (d.cutInstall) { S.pendingCut = {chat: S.chat.id, i: +d.cutInstall}; return startTask({kind: 'cutout'}); }
   if (d.model !== undefined) {
     if (S.busy) return;
     S.chat.model = d.model; S.menu = null; S.pending = [];
@@ -1033,6 +1086,8 @@ document.addEventListener('click', async e => {
   if (d.act === 'think') { const i = +d.m; S.think.has(i) ? S.think.delete(i) : S.think.add(i); return renderMsgs(true); }
   if (d.act === 'copy') return copy(S.chat.messages[d.m].content);
   if (d.act === 'copyprompt') return copy(S.chat.messages[d.m].prompt || '');
+  if (d.act === 'cut') return S.busy || S.cutting != null ? null : cutImage(+d.m);
+  if (d.act === 'cutview') { const m = S.chat.messages[d.m]; m.view = m.view === 'orig' ? 'cut' : 'orig'; renderMsgs(true); return save(); }
   if (d.act === 'train') return openTrain(+d.m);
   if (d.act === 'savepng') return saveFile(d.name);
   if (d.act === 'savehtml') return saveHtml();

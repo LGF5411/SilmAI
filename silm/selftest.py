@@ -38,6 +38,7 @@ def run(argv):
         check("api-state", lambda: _state(srv, h))
         check("api-token", lambda: _token(srv))
         check("render", lambda: _render(srv, h))
+        check("cutout-runtime", _cutout_runtime)
         if "--with-engine" in argv:
             check("engine", _engine)
         srv.stop()
@@ -94,6 +95,28 @@ def _render(srv, h):
     if size[0] != 1440 or not 950 <= size[1] <= 1300:
         raise RuntimeError(f"неверный размер снимка {size}")
     return {"size": size, "browser": r.get("browser"), "fallback": r.get("fallback", False)}
+
+
+def _cutout_runtime():
+    """ONNX Runtime, numpy и Pillow собраны в exe и работают (сама модель удаления фона скачивается позже)."""
+    import numpy as np
+    import onnxruntime as ort
+    from PIL import Image
+
+    from . import cutout
+    providers = ort.get_available_providers()
+    if "CPUExecutionProvider" not in providers:
+        raise RuntimeError(f"нет CPUExecutionProvider: {providers}")
+    # крошечная модель (Sigmoid) — проверяет, что библиотеки ONNX Runtime загружаются внутри exe
+    import base64
+    tiny = base64.b64decode("CAg6SgoPCgF4EgF5IgdTaWdtb2lkEg1zaWxtLXNlbGZ0ZXN0WhMKAXgSDgoMCAESCAoCCAEKAggDYhMKAXkSDgoMCAESCAoCCAEKAggDQgQKABAN")
+    out = ort.InferenceSession(tiny, providers=["CPUExecutionProvider"]).run(None, {"x": np.zeros((1, 3), np.float32)})[0]
+    if abs(float(out.mean()) - 0.5) > 1e-4:
+        raise RuntimeError(f"ONNX Runtime посчитал неверно: {out}")
+    a = np.random.rand(64, 48, 3).astype(np.float32)
+    fg = cutout.refine_foreground(a, (a[:, :, :1] > 0.5).astype(np.float32))
+    Image.fromarray((fg * 255).astype(np.uint8)).save(paths.TMP / "selftest-cutout.png")
+    return {"onnxruntime": ort.__version__, "numpy": np.__version__}
 
 
 def _engine():

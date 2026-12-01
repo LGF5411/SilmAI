@@ -16,7 +16,7 @@ import webbrowser
 from flask import Flask, Response, jsonify, request, send_from_directory
 from werkzeug.serving import make_server
 
-from . import APP_NAME, REPO, __version__, images, ollama, paths, render, settings, tasks
+from . import APP_NAME, REPO, __version__, cutout, images, ollama, paths, render, settings, tasks
 
 log = logging.getLogger("silm.server")
 TOKEN = secrets.token_urlsafe(18)
@@ -111,6 +111,7 @@ def state():
         ollama={"installed": bool(ver or ollama.exe()), "running": bool(ver), "version": ver,
                 "models": ollama.models() if ver else [], "recommended": ollama.RECOMMENDED},
         images={"engine": images.engine_status(), "models": images.models(), "ratios": list(images.RATIOS)},
+        cutout=cutout.status(),
         settings=settings.load(), tasks=tasks.listing(), dataset=dataset_count(),
         home=str(paths.HOME), browser=(render.find_browser() or "").__str__(),
     )
@@ -168,6 +169,8 @@ def task_start():
         t = tasks.start("pull", f"pull:{name}", name, run)
     elif kind == "engine":
         t = tasks.start("engine", "engine", "Движок картинок", images.install_engine)
+    elif kind == "cutout":
+        t = tasks.start("cutout", "cutout", "Удаление фона", cutout.install)
     elif kind == "image_model":
         mid = body.get("id", "")
         if mid not in images.CATALOG:
@@ -494,6 +497,7 @@ def api_image():
     cfg = settings.load()
     mid = body.get("model") or cfg["image_model"]
     seed = body.get("seed")
+    want_cut = bool(body.get("cut")) or bool(cutout.WANTS_CUT.search(prompt))
     IMAGE_CANCEL.clear()
 
     def gen():
@@ -515,6 +519,8 @@ def api_image():
             except Exception as e:  # noqa: BLE001
                 log.warning("Перевод не вышел: %s", e)
                 yield line(t="status", d="Перевести не получилось — рисую по исходному описанию")
+        if want_cut and not ("plain" in final.lower() and "background" in final.lower()):
+            final = final.rstrip(" .,") + ", isolated on a plain light grey seamless studio background"
         yield line(t="prompt", d=final)
         yield from acquire_gpu("отвечает Дизайнер")
         events = queue.Queue()
@@ -555,9 +561,44 @@ def api_image():
         elif result.get("error"):
             yield line(t="error", d=result["error"])
         else:
-            yield line(t="done", name=name, prompt=final, **result["info"])
+            extra = {}
+            if want_cut and cutout.status()["installed"]:
+                yield line(t="status", d="Убираю фон…")
+                try:
+                    extra["cut"] = cut_file(name)[0]
+                except Exception as e:  # noqa: BLE001
+                    log.exception("Удаление фона упало")
+                    extra["cut_error"] = str(e)
+            elif want_cut:
+                extra["cut_need"] = True
+            yield line(t="done", name=name, prompt=final, **result["info"], **extra)
 
     return stream(gen())
+
+
+def cut_file(name):
+    """Убрать фон у картинки из files/: рядом появляется <имя>-cut.png с прозрачным фоном."""
+    src = paths.FILES / safe(name)
+    if not src.exists():
+        raise FileNotFoundError(name)
+    dst = paths.FILES / f"{src.stem}-cut.png"
+    info = cutout.cut(src, dst)
+    return dst.name, info
+
+
+@app.post("/api/cutout")
+def api_cutout():
+    name = (request.json or {}).get("name", "")
+    if not cutout.status()["installed"]:
+        return jsonify(error="Модель удаления фона не скачана", need="cutout"), 409
+    try:
+        cut, info = cut_file(name)
+    except (ValueError, FileNotFoundError):
+        return jsonify(error="Картинка не найдена"), 404
+    except Exception as e:  # noqa: BLE001
+        log.exception("Удаление фона упало")
+        return jsonify(error=f"Не получилось убрать фон: {e}"), 500
+    return jsonify(name=cut, **info)
 
 
 @app.post("/api/image/cancel")
