@@ -359,7 +359,7 @@ def upscale(src, dst, timeout=600):
 
 
 def generate(mid, prompt, ratio, out, on_event, cancel, seed=None, negative=NEGATIVE, size=None, count=1,
-             init=None, strength="mid", refs=(), steps=None, extra=()):
+             init=None, strength="mid", refs=(), steps=None, extra=(), lora=None):
     exe = paths.ENGINE / EXE_NAME
     if not exe.exists():
         raise RuntimeError("Движок картинок не установлен — откройте настройки")
@@ -380,6 +380,10 @@ def generate(mid, prompt, ratio, out, on_event, cancel, seed=None, negative=NEGA
     seed = random.randint(1, 2**31 - 1) if seed is None else int(seed)
     tag = uuid.uuid4().hex[:8]
     pf, nf = paths.TMP / f"prompt-{tag}.txt", paths.TMP / f"negative-{tag}.txt"
+    if lora:  # свой стиль (LoRA из «Обучения»): слово-ключ впереди, метка <lora:имя:сила> в конце
+        prompt = f"{lora['trigger']}, {prompt} <lora:{lora['name']}:{lora.get('strength', 0.85)}>" if lora.get("trigger") \
+            else f"{prompt} <lora:{lora['name']}:{lora.get('strength', 0.85)}>"
+        args = [*args, "--lora-model-dir", str(paths.LORAS)]
     pf.write_text(prompt, "utf-8")
     nf.write_text(negative, "utf-8")
     cmd = [str(exe), *args, "--prompt-file", str(pf)]
@@ -391,7 +395,7 @@ def generate(mid, prompt, ratio, out, on_event, cancel, seed=None, negative=NEGA
     if p.get("scheduler"):
         cmd += ["--scheduler", p["scheduler"]]
     cmd += ["-s", str(seed), "-o", str(out)]
-    log.info("sd-cli %s %dx%d seed=%d", mid, w, h, seed)
+    log.info("sd-cli %s %dx%d seed=%d%s", mid, w, h, seed, f" стиль={lora['name']}" if lora else "")
     proc = subprocess.Popen(cmd, cwd=paths.ENGINE, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                             stderr=subprocess.STDOUT, creationflags=NO_WINDOW)
 

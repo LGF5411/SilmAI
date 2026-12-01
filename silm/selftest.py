@@ -40,6 +40,7 @@ def run(argv):
         check("drives", lambda: _drives(srv, h))
         check("render", lambda: _render(srv, h))
         check("cutout-runtime", _cutout_runtime)
+        check("trainer", _trainer)
         if "--with-engine" in argv:
             check("engine", _engine)
         srv.stop()
@@ -83,6 +84,17 @@ def _drives(srv, h):
     if sto["drive"].lower() not in [d["root"].lower() for d in ds]:
         raise RuntimeError(f"папка моделей {sto['root']} не на найденном диске ({sto['drive']})")
     return [f"{d['root']} {d['free'] // 10**9}/{d['total'] // 10**9} ГБ{' системный' if d['system'] else ''}" for d in ds]
+
+
+def _trainer():
+    """Обучение стиля: задание AI Toolkit собирается, сценарий установки компилируется, пути в папке моделей."""
+    from . import trainer
+    job = trainer.job("selftest", paths.TRAIN / "datasets" / "selftest", 100, "silm_selftest")
+    json.dumps(job)
+    compile(trainer.SETUP, "silm_setup.py", "exec")
+    if not str(trainer.venv_python()).startswith(str(paths.TRAIN)):
+        raise RuntimeError("окружение обучения не в папке моделей")
+    return {"arch": job["config"]["process"][0]["model"]["arch"], "status": {k: v for k, v in trainer.status().items() if k in ("installed", "need")}}
 
 
 def _token(srv):

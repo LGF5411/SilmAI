@@ -154,7 +154,8 @@ def keep():
 
 def _silm_parts():
     return [("engine", paths.ENGINE, Path("engine") / "sd"), ("image", paths.IMAGE_MODELS, Path("image")),
-            ("cutout", paths.CUTOUT, Path("cutout")), ("upscale", paths.UPSCALE, Path("upscale"))]
+            ("cutout", paths.CUTOUT, Path("cutout")), ("upscale", paths.UPSCALE, Path("upscale")),
+            ("loras", paths.LORAS, Path("loras")), ("train", paths.TRAIN, Path("train"))]
 
 
 def status(fresh=False):

@@ -30,6 +30,27 @@ os.environ["FAKE_WEBM"] = os.path.join(os.path.dirname(os.path.abspath(__file__)
 images.UPSCALER["url"] = f"{mirror}/f/esrgan.bin"
 cutout.MODEL["url"] = f"{mirror}/redirect/isnet-general-use.onnx"
 server.TOKEN = "test-token"
+# обучение: окружение не ставим (uv, torch), run.py — tests/fake_trainer.py, python — этот же интерпретатор
+if os.environ.get("FAKE_TRAINER"):
+    import json as _json
+    import shutil as _shutil
+    import sys as _sys
+    import time as _time
+    from silm import paths as _paths, trainer as _trainer
+
+    def fake_install(task):
+        tk = _trainer.toolkit()
+        tk.mkdir(parents=True, exist_ok=True)
+        for i in range(5):
+            task.progress(0, 0, f"Ставлю библиотеки обучения · шаг {i + 1}")
+            _time.sleep(0.3)
+        _shutil.copy2(os.path.join(os.path.dirname(os.path.abspath(__file__)), "fake_trainer.py"), tk / "run.py")
+        py = _trainer.venv_python()
+        py.parent.mkdir(parents=True, exist_ok=True)
+        if not py.exists():
+            os.symlink(_sys.executable, py)
+        _trainer.marker().write_text(_json.dumps({"root": str(_paths.TRAIN), "torch": "2.13.0+cu130", "gpu": "RTX 4070 (fake)"}), "utf-8")
+    _trainer.install = fake_install
 # диски для проверки выбора диска: FAKE_DRIVES="/tmp=5e9:sys;/tmp/silm-dd=400e9" (корень=свободно[:sys])
 if os.environ.get("FAKE_DRIVES"):
     from silm import storage

@@ -48,6 +48,8 @@ class Task:
         self.kind, self.key, self.title = kind, key, title
         self.spec = spec  # с чем запускали: после переноса моделей скачивание запускается заново
         self.code = ""
+        self.unit = "bytes"  # bytes — скачивание; steps — шаги обучения
+        self.stop_message = "Остановлено — при следующем запуске скачивание продолжится"
         self.state = "running"
         self.done = self.total = 0
         self.speed = 0.0
@@ -72,7 +74,7 @@ class Task:
             self.message = message
 
     def public(self):
-        return {k: getattr(self, k) for k in ("id", "kind", "key", "title", "state", "done", "total", "speed", "message", "error", "code", "spec")}
+        return {k: getattr(self, k) for k in ("id", "kind", "key", "title", "state", "done", "total", "speed", "message", "error", "code", "spec", "unit")}
 
 
 _tasks = {}
@@ -98,7 +100,7 @@ def start(kind, key, title, fn, spec=None):
             task.message = "Готово"
         except Cancelled:
             task.state = "cancelled"
-            task.message = "Остановлено — при следующем запуске скачивание продолжится"
+            task.message = task.stop_message
         except Exception as e:  # noqa: BLE001
             log.exception("Задача %s упала", key)
             task.state = "error"

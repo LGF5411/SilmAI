@@ -27,6 +27,8 @@ if arg("-M") == "upscale":  # увеличение ×4
 steps = int(arg("--steps", "20"))
 out = arg("-o", "output.png")
 prompt = open(arg("--prompt-file"), encoding="utf-8").read()
+with open(os.environ.get("FAKE_SD_LOG", "/tmp/fake-sd-args.log"), "a", encoding="utf-8") as f:
+    f.write("PROMPT " + json.dumps(prompt, ensure_ascii=False) + "\n")
 w, h = int(arg("-W", "512")), int(arg("-H", "512"))
 print("[INFO ] stable-diffusion.cpp fake", flush=True)
 for i in range(1, 11):

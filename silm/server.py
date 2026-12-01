@@ -16,7 +16,7 @@ import webbrowser
 from flask import Flask, Response, jsonify, request, send_from_directory
 from werkzeug.serving import make_server
 
-from . import APP_NAME, REPO, __version__, cutout, images, ollama, paths, render, settings, storage, tasks
+from . import APP_NAME, REPO, __version__, cutout, images, ollama, paths, render, settings, storage, tasks, trainer
 
 log = logging.getLogger("silm.server")
 TOKEN = secrets.token_urlsafe(18)
@@ -60,6 +60,18 @@ def line(**kw):
 
 def stream(gen):
     return Response(gen, mimetype="application/x-ndjson", headers={"X-Accel-Buffering": "no"})
+
+
+def training():
+    """Идущее обучение стиля (держит видеокарту до часа и дольше) или None."""
+    return next((t for t in tasks.listing() if t["kind"] == "train" and t["state"] == "running"), None)
+
+
+def training_text():
+    t = training()
+    left = f" ({t['message']})" if t and t.get("message", "").startswith("Шаг") else ""
+    return (f"Идёт обучение стиля{left} — видеокарта занята. Дождитесь конца или остановите обучение "
+            "на странице «Модели».")
 
 
 def acquire_gpu(what):
@@ -111,10 +123,25 @@ def state():
         ollama={"installed": bool(ver or ollama.exe()), "running": bool(ver), "version": ver,
                 "models": ollama.models() if ver else [], "recommended": ollama.RECOMMENDED},
         images={"engine": images.engine_status(), "models": images.models(), "ratios": list(images.RATIOS)},
-        cutout=cutout.status(), upscaler=images.upscaler_status(),
+        cutout=cutout.status(), upscaler=images.upscaler_status(), trainer=trainer.status(),
         settings=settings.load(), tasks=tasks.listing(), dataset=dataset_count(),
         home=str(paths.HOME), browser=(render.find_browser() or "").__str__(),
     )
+
+
+@app.delete("/api/styles/<name>")
+def api_style_delete(name):
+    """Удалить свой стиль: LoRA, набор фото, задание и точки сохранения обучения."""
+    if training() and (training().get("spec") or {}).get("name") == name:
+        return jsonify(error="Этот стиль сейчас обучается — сначала остановите обучение"), 409
+    try:
+        trainer.delete_style(name)
+    except ValueError as e:
+        return jsonify(error=str(e)), 400
+    cfg = settings.load()
+    if cfg.get("image_style") == name:
+        settings.update({"image_style": ""})
+    return jsonify(ok=True, styles=trainer.styles())
 
 
 @app.post("/api/settings")
@@ -155,7 +182,7 @@ def moving():
     return any(t["kind"] == "move" and t["state"] == "running" for t in tasks.listing())
 
 
-DL_KINDS = {"pull", "engine", "upscaler", "cutout", "image_model"}
+DL_KINDS = {"pull", "engine", "upscaler", "cutout", "image_model", "trainer"}
 
 
 def _left(f, size):
@@ -184,6 +211,8 @@ def need_bytes(body):
         return _left(cutout.model_path(), cutout.MODEL["size"])
     if kind == "upscaler":
         return _left(paths.UPSCALE / images.UPSCALER["file"], images.UPSCALER["size"])
+    if kind in ("trainer", "train"):
+        return trainer.need_bytes(kind)
     return 0
 
 
@@ -209,6 +238,8 @@ def start_task(body, from_move=False):
         return {"error": "Идёт перенос моделей — дождитесь его"}, 409
     if kind == "move_models":
         return start_move(body)
+    if kind == "train":
+        return start_train(body)
     if kind not in DL_KINDS:
         return {"error": "Неизвестная задача"}, 400
     if kind == "pull" and not re.fullmatch(r"[\w.:/-]{1,120}", body.get("name", "")):
@@ -227,6 +258,8 @@ def start_task(body, from_move=False):
         t = tasks.start("upscaler", "upscaler", "Увеличение картинок", images.install_upscaler, spec)
     elif kind == "cutout":
         t = tasks.start("cutout", "cutout", "Удаление фона", cutout.install, spec)
+    elif kind == "trainer":
+        t = tasks.start("trainer", "trainer", "Обучение стиля (AI Toolkit)", trainer.install, spec)
     else:
         mid = body["id"]
         t = tasks.start("image_model", f"image:{mid}", images.CATALOG[mid]["title"],
@@ -234,10 +267,38 @@ def start_task(body, from_move=False):
     return t.public(), 200
 
 
+def start_train(body):
+    """Обучить свой стиль на папке фото (одно обучение за раз)."""
+    if training():
+        return {"error": "Обучение уже идёт — дождитесь его или остановите"}, 409
+    if not trainer.status()["installed"]:
+        return {"error": "Сначала установите обучение на странице «Модели»", "code": "trainer"}, 409
+    title = (body.get("title") or "").strip()[:60]
+    if not title:
+        return {"error": "Назовите стиль"}, 400
+    name = trainer.slug(title)
+    if trainer.style(name) and not body.get("again"):
+        return {"error": f"Стиль «{title}» уже есть — выберите другое название или удалите старый"}, 409
+    try:
+        photos = trainer.photos_in(body.get("folder") or "")
+    except RuntimeError as e:
+        return {"error": str(e)}, 400
+    short = storage.short_of_space(need_bytes({"kind": "train"}))
+    if short:
+        return short, 409
+    spec = {"kind": "train", "title": title, "name": name, "folder": str(body["folder"]),
+            "length": body.get("length") if body.get("length") in trainer.LENGTHS else "normal"}
+    t = tasks.start("train", "train", f"Обучение стиля «{title}» · {len(photos)} фото",
+                    lambda task: trainer.train(task, spec, gpu_lock, settings.load()["designer_model"]), spec)
+    return t.public(), 200
+
+
 def start_move(body):
     """Перенос моделей на другой диск. Идущие скачивания останавливаются и после переноса продолжаются там;
     then — скачивания, ради которых выбирали диск."""
     target = (body.get("path") or "").strip()
+    if training():
+        return {"error": "Идёт обучение стиля — дождитесь его или остановите, потом переносите"}, 409
     why = storage.busy_reason(gpu_lock.locked())
     if why:
         return {"error": why}, 409
@@ -364,8 +425,8 @@ def pick_folder():
     if isinstance(picked, (list, tuple)):
         picked = picked[0] if picked else None
     if not picked:
-        return jsonify(path=None)
-    return jsonify(path=str(picked), target=str(storage.target_for(picked)))
+        return jsonify(path=None, picked=None)
+    return jsonify(path=str(picked), picked=str(picked), target=str(storage.target_for(picked)))
 
 
 @app.post("/api/storage/target")
@@ -560,6 +621,9 @@ def chat():
         if moving():
             yield line(t="error", d="Идёт перенос моделей на другой диск — дождитесь его")
             return
+        if training():
+            yield line(t="error", d=training_text())
+            return
         if not ollama.version():
             yield line(t="status", d="Запускаю Ollama…")
             if not ollama.ensure_running():
@@ -733,11 +797,18 @@ def api_image():
         mid, scene, init, want_cut, count = images.EDITOR, False, None, False, 1
     if scene:
         want_cut = False
+    style = None  # свой стиль (LoRA) — только для SilmAI Turbo
+    if mid == "zimage":
+        style = trainer.style(body["style"] if isinstance(body.get("style"), str) else cfg.get("image_style", ""))
+    lora = {"name": style["name"], "trigger": style["trigger"], "strength": trainer.STRENGTH} if style else None
     IMAGE_CANCEL.clear()
 
     def gen():
         if moving():
             yield line(t="error", d="Идёт перенос моделей на другой диск — дождитесь его")
+            return
+        if training():
+            yield line(t="error", d=training_text())
             return
         if not images.engine_status()["installed"]:
             yield line(t="error", d="Движок картинок не установлен — откройте настройки и нажмите «Установить».")
@@ -800,7 +871,7 @@ def api_image():
                                            negative=images.NEGATIVE if STYLE_ASKED.search(prompt) else images.PHOTO_NEGATIVE,
                                            size=images.gen_size(*target) if target else None, count=count,
                                            init=None if scene else init, strength=strength,
-                                           refs=[edit] if edit is not None else ())
+                                           refs=[edit] if edit is not None else (), lora=lora)
                     if target:
                         big = target[0] > info["width"] or target[1] > info["height"]
                         for i, fn in enumerate(info["files"]):
@@ -919,6 +990,9 @@ def api_video():
         if moving():
             yield line(t="error", d="Идёт перенос моделей на другой диск — дождитесь его")
             return
+        if training():
+            yield line(t="error", d=training_text())
+            return
         if src is None or not src.exists():
             yield line(t="error", d="Картинка не найдена")
             return
@@ -1009,6 +1083,8 @@ def api_upscale():
         return jsonify(error="Картинка не найдена"), 404
     if not src.exists():
         return jsonify(error="Картинка не найдена"), 404
+    if training():
+        return jsonify(error=training_text()), 409
     if moving() or not gpu_lock.acquire(blocking=False):
         return jsonify(error="Видеокарта занята — дождитесь ответа или картинки"), 409
     try:
@@ -1056,6 +1132,8 @@ def api_image_check():
     model = next((m["name"] for m in vision if m["name"] == cfg["designer_model"]), vision[0]["name"] if vision else None)
     if not model:
         return jsonify(error="Нет модели Дизайнера со зрением — скачайте её на странице «Модели»"), 409
+    if training():
+        return jsonify(error=training_text()), 409
     if moving() or not gpu_lock.acquire(blocking=False):
         return jsonify(error="Видеокарта занята — дождитесь ответа или картинки"), 409
     try:

@@ -86,6 +86,8 @@ def chat():
                 "ctx": (b.get("options") or {}).get("num_ctx"),
                 "system": next((m["content"] for m in msgs if m["role"] == "system"), ""),
                 "msgs": [{"role": m["role"], "len": len(m["content"]), "imgs": len(m.get("images", []))} for m in msgs]})
+    if not b.get("stream", True) and any(m.get("images") and "train an image model" in m["content"] for m in msgs):  # подпись к фото
+        return jsonify(message={"role": "assistant", "content": "A photograph of a wooden house on a grey afternoon, eye-level view"}, done=True)
     if not b.get("stream", True) and any(m.get("images") for m in msgs):  # проверка картинки Дизайнером
         return jsonify(message={"role": "assistant", "content": '{"ok": false, "problems": ["Нет блюдца под чашкой", "Фон темнее, чем просили"], "prompt": "ceramic coffee cup on a saucer, bright soft morning light, linen tablecloth, product photo"}'}, done=True)
     if not b.get("stream", True):  # перевод описания картинки

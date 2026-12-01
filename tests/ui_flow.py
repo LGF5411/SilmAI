@@ -237,7 +237,7 @@ with sync_playwright() as p:
     pg.fill("#input", "Чашка кофе на столе, вид сверху")
     pg.keyboard.press("Enter")
     pg.wait_for_function(f"!document.querySelector('#msgs .gen') && document.querySelectorAll('img.result').length === {n_before + 2}", timeout=90000)
-    args = json.loads(open("/tmp/fake-sd-args.log", encoding="utf-8").read().splitlines()[-1])
+    args = json.loads([l for l in open("/tmp/fake-sd-args.log", encoding="utf-8").read().splitlines() if l.startswith("[")][-1])
     ok("образец, сила и два варианта ушли движку", "-i" in args and args[args.index("--strength") + 1] == "0.8" and args[args.index("-b") + 1] == "2"
        and args[args.index("-W") + 1] == "1360" and args[args.index("-H") + 1] == "768", str(args[-14:]))
     names = [pg.get_attribute(f"img.result >> nth={n_before + k}", "src").split("/")[-1] for k in (0, 1)]
@@ -268,7 +268,7 @@ with sync_playwright() as p:
     pg.fill("#input", "Ёлка парит по центру, сзади природа")
     pg.keyboard.press("Enter")
     pg.wait_for_function(f"document.querySelectorAll('.msg.ai').length > {n_ai} && !S.busy", timeout=90000)
-    args = json.loads(open("/tmp/fake-sd-args.log", encoding="utf-8").read().splitlines()[-1])
+    args = json.loads([l for l in open("/tmp/fake-sd-args.log", encoding="utf-8").read().splitlines() if l.startswith("[")][-1])
     name = pg.get_attribute(".msg.ai >> nth=-1 >> img.result", "src").split("/")[-1]
     with _I.open(f"{HOME}/files/{name}") as im:
         px = im.convert("RGB").getpixel((800, 330))
@@ -301,7 +301,7 @@ with sync_playwright() as p:
     pg.fill("#input", "добавь глянца телефону")
     pg.keyboard.press("Enter")
     pg.wait_for_function(f"document.querySelectorAll('.msg.ai').length > {n_ai} && !S.busy", timeout=90000)
-    args = json.loads(open("/tmp/fake-sd-args.log", encoding="utf-8").read().splitlines()[-1])
+    args = json.loads([l for l in open("/tmp/fake-sd-args.log", encoding="utf-8").read().splitlines() if l.startswith("[")][-1])
     last = [e for e in jget("http://127.0.0.1:18434/log") if e.get("stream") is False][-1]
     out_name = pg.get_attribute(".msg.ai >> nth=-1 >> img.result", "src").split("/")[-1]
     with _I.open(f"{HOME}/files/{out_name}") as im:
@@ -326,7 +326,7 @@ with sync_playwright() as p:
     pg.click("#send")
     pg.wait_for_selector("video.result", timeout=90000)
     pg.wait_for_function("!S.busy")
-    args = json.loads(open("/tmp/fake-sd-args.log", encoding="utf-8").read().splitlines()[-1])
+    args = json.loads([l for l in open("/tmp/fake-sd-args.log", encoding="utf-8").read().splitlines() if l.startswith("[")][-1])
     ok("видео: vid_gen, первый кадр без --strength, 1280×704, 121 кадр, 30 шагов, проявка по частям",
        args[:2] == ["-M", "vid_gen"] and "-i" in args and "--strength" not in args and args[args.index("-W") + 1] == "1280"
        and args[args.index("-H") + 1] == "704" and args[args.index("--video-frames") + 1] == "121"
@@ -349,7 +349,7 @@ with sync_playwright() as p:
     pg.fill("#input", "можешь на телефон добавить глянца?")
     pg.keyboard.press("Enter")
     pg.wait_for_function(f"document.querySelectorAll('.msg.ai').length > {n_ai} && !S.busy", timeout=90000)
-    args = json.loads(open("/tmp/fake-sd-args.log", encoding="utf-8").read().splitlines()[-1])
+    args = json.loads([l for l in open("/tmp/fake-sd-args.log", encoding="utf-8").read().splitlines() if l.startswith("[")][-1])
     ok("приложенная картинка ушла модели правки", "-r" in args and "klein" in args[args.index("--diffusion-model") + 1])
     pg.click("[data-noreply]")
     ok("крестик у метки — следующая картинка новая", pg.locator(".replychip").count() == 0)
@@ -371,7 +371,7 @@ with sync_playwright() as p:
     pg.fill("#input", "Керамическая чашка кофе в мягком утреннем свете")
     pg.keyboard.press("Enter")
     pg.wait_for_function(f"!document.querySelector('#msgs .gen') && document.querySelectorAll('.msg.ai').length > {n_ai} && !S.busy", timeout=60000)
-    args = json.loads(open("/tmp/fake-sd-args.log", encoding="utf-8").read().splitlines()[-1])
+    args = json.loads([l for l in open("/tmp/fake-sd-args.log", encoding="utf-8").read().splitlines() if l.startswith("[")][-1])
     ok("Z-Image: diffusion-model + llm + vae + offload, 8 шагов, cfg 1, без negative и sampler",
        "--diffusion-model" in args and "--llm" in args and "--offload-to-cpu" in args and args[args.index("--steps") + 1] == "8"
        and args[args.index("--cfg-scale") + 1] == "1.0" and "--negative-prompt-file" not in args and "--sampling-method" not in args, str(args))

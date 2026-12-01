@@ -7,6 +7,7 @@ from . import paths
 DEFAULTS = {
     "designer_model": "qwen3.5:9b",
     "image_model": "sdxl",
+    "image_style": "",
     "think": True,
     "translate": True,
     "context_tokens": 16384,

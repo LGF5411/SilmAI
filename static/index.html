@@ -323,6 +323,14 @@ p.bad svg{width:14px;height:14px}
 .dlg .note{margin:2px 0 0;font-size:13px;color:var(--ink2)}
 .dlg .note b{font-weight:500}
 .opt.radio .box2{border-radius:50%}
+.trainform{display:grid;gap:12px;padding:6px 0 18px 32px}
+.trainform .fl{display:grid;grid-template-columns:18px 120px 1fr auto;align-items:center;gap:10px;font-size:13.5px;color:var(--ink2)}
+.trainform .fl>svg{color:var(--muted)}
+.trainform .seg{display:grid}
+.trainform .seg .opt{padding:8px 0}
+.trainform .seg .opt:first-child{border-top:0}
+.trainform .note{margin:0;font-size:13px;color:var(--muted)}
+.trainform .acts{justify-content:flex-start}
 .dlg .drives .opt{padding:11px 0}
 .dlg .drives .opt:first-child{border-top:0}
 .opt[disabled]{opacity:.55;cursor:default}
@@ -513,6 +521,8 @@ function taskHtml(t, label) {
     + (t.code === 'space' && t.spec ? `<button class="btn" data-ask='${esc(JSON.stringify(t.spec))}' data-ask-why="${esc(t.error)}">${ico('disk')}Выбрать другой диск</button>` : '') + `</div></div>`;
   if (t.state === 'cancelled') return `<div class="task"><div class="line"><span>${esc(t.message)}</span></div></div>`;
   const pct = t.total ? Math.min(100, Math.floor(t.done / t.total * 100)) : 0;
+  if (t.unit === 'steps') return `<div class="task"><div class="bar ${t.done ? '' : 'wait'}"><i style="width:${pct}%"></i></div>`
+    + `<div class="line"><span>${esc(t.message || 'Готовлю обучение')}${t.done ? ` · ${pct}%` : ''}</span><button class="btn quiet" data-cancel="${t.id}">${ico('x')}Остановить</button></div></div>`;
   const info = [label || t.message, t.total ? `${pct}% · ${size(t.done) || '0 МБ'} из ${size(t.total)}` : '', t.speed > 1e5 ? size(t.speed) + '/с' : ''].filter(Boolean).join(' · ');
   return `<div class="task"><div class="bar ${t.total ? '' : 'wait'}"><i style="width:${pct}%"></i></div>`
     + `<div class="line"><span>${esc(info)}</span><button class="btn quiet" data-cancel="${t.id}">${ico('x')}Остановить</button></div></div>`;
@@ -522,7 +532,7 @@ function taskHtml(t, label) {
 function renderSide() {
   const st = S.st, run = tasksList().filter(t => t.state === 'running');
   const ready = st.ollama.running && models().length;
-  const pct = run.length ? (() => { const d = run.reduce((a, t) => a + t.done, 0), t = run.reduce((a, t) => a + t.total, 0); return t ? Math.floor(d / t * 100) + '%' : '…'; })() : '';
+  const pct = run.length ? (() => { const r = run.some(t => t.unit !== 'steps') ? run.filter(t => t.unit !== 'steps') : run; const d = r.reduce((a, t) => a + t.done, 0), t = r.reduce((a, t) => a + t.total, 0); return t ? Math.floor(d / t * 100) + '%' : '…'; })() : '';
   const on = v => S.view === v ? 'on' : '';
   $('.nav').innerHTML = `<button data-go="new">${ico('plus')}Новый чат</button>`
     + `<button class="${on('projects')}" data-go="projects">${ico('folder')}Проекты</button>`
@@ -538,6 +548,8 @@ function modelFacts(m) {
   return `<span class="${m.vision ? '' : 'no'}">${ico(m.vision ? 'eye' : 'eye-off')}${m.vision ? 'видит картинки' : 'не видит картинки'}</span>`
     + (m.thinking ? `<span>${ico('spark')}размышляет</span>` : '') + (m.size ? `<span>${ico('disk')}${size(m.size)}</span>` : '');
 }
+const styles = () => (S.st.trainer && S.st.trainer.styles) || [];
+const curStyle = () => styles().find(x => x.name === S.st.settings.image_style) || null;
 function renderUnder() {
   if (!S.chat) return;
   const c = S.chat, im = imgModel();
@@ -547,6 +559,7 @@ function renderUnder() {
     if (S.videoMode && replyTarget() != null) left = `<button class="tbtn on" data-vq title="Качество ролика — нажмите, чтобы сменить">${ico('play')}<span class="lbl full">${VQ[S.vq]}</span></button>`;
     else left = `<button class="tbtn on" data-menu="size" title="Размер картинки">${ico('shot')}<span class="lbl">${S.size ? `${S.size[0]}×${S.size[1]}` : S.ratio}</span></button>`
       + `<button class="tbtn ${S.count > 1 ? 'on' : ''}" data-count title="Сколько вариантов нарисовать за раз">${ico('copy')}<span class="lbl">${S.count} ${plural(S.count, 'вариант', 'варианта', 'вариантов')}</span></button>`
+      + (im && im.id === 'zimage' && styles().length ? `<button class="tbtn ${curStyle() ? 'on' : ''}" data-menu="style" title="Свой стиль — обучен на ваших фото">${ico('wand')}<span class="lbl">${curStyle() ? esc(curStyle().title) : 'Без стиля'}</span></button>` : '')
       + (ref ? `<button class="tbtn on" data-strength title="Что делать с приложенной картинкой — нажмите, чтобы сменить">${ico('img')}<span class="lbl full">${STRENGTH[refMode()]}</span></button>` : '');
   } else {
     const m = minfo(c.model), p = project(c.project), n = (c.skills || []).filter(id => S.skills.some(s => s.id === id)).length;
@@ -597,6 +610,12 @@ function menuHtml() {
     const pre = SIZES.map(([n, w, h]) => { const on = S.size && S.size[0] === w && S.size[1] === h; return `<button class="it one" data-size="${w}x${h}">${ico(on ? 'check' : 'shot')}<b>${n}</b><span class="dim">${w}×${h}</span></button>`; });
     return `<div class="menu left"><div class="ratios">${items.join('')}</div><div class="foot">${pre.join('')}</div>`
       + `<form class="foot sizeform" id="sizeForm"><input class="field" id="sizeW" inputmode="numeric" placeholder="Ширина" value="${S.size ? S.size[0] : ''}"><span>×</span><input class="field" id="sizeH" inputmode="numeric" placeholder="Высота" value="${S.size ? S.size[1] : ''}"><button class="btn" type="submit">Свой размер</button></form></div>`;
+  }
+  if (S.menu === 'style') {
+    const cur = curStyle();
+    const items = styles().map(x => `<button class="it" data-set-style="${esc(x.name)}">${ico('wand')}<span><b>${esc(x.title)}</b><span class="facts">${x.photos ? `<span>${ico('img')}${x.photos} фото</span>` : ''}<span>${ico('chip')}${x.steps || '—'} шагов</span></span></span>${cur && cur.name === x.name ? ico('check', 'check') : ''}</button>`);
+    return `<div class="menu left">${items.join('')}<button class="it" data-set-style="">${ico('x')}<span><b>Без стиля</b></span>${cur ? '' : ico('check', 'check')}</button>`
+      + `<div class="foot"><button class="it" data-go="models">${ico('plus')}Обучить новый стиль</button></div></div>`;
   }
   if (S.menu === 'model') {
     const items = models().map(m => `<button class="it" data-model="${esc(m.name)}">${ico('eye')}<span><b>Дизайнер · ${esc(m.name)}</b><span class="facts">${modelFacts(m)}</span></span>${m.name === c.model ? ico('check', 'check') : ''}</button>`);
@@ -994,21 +1013,60 @@ function renderModels() {
     + `<div class="facts"><span>${ico('disk')}${size(up.size)}</span><span>${ico('chip')}видеокарта</span></div></div>`
     + `<div class="acts">${up.installed || urun ? '' : `<button class="btn" data-task='{"kind":"upscaler"}'>${ico('dl')}Скачать</button>`}</div>${taskHtml(tu)}</div>`;
   h += optHtml('translate', 'Переводить русские описания', 'Модель картинок понимает английский. Дизайнер переведёт описание и сразу освободит видеопамять.') + `</div>`;
-  h += `<div class="sec"><h2>${ico('book')}Обучение</h2><p class="lead">«В обучение» под ответом Дизайнера сохраняет пример: запрос, скриншот и правильный ответ — его можно поправить. Из этих примеров дообучим модель на ваш вкус.</p>`
+  h += trainHtml();
+  h += `<div class="sec"><h2>${ico('book')}Примеры для Дизайнера</h2><p class="lead">«В обучение» под ответом Дизайнера сохраняет пример: запрос, скриншот и правильный ответ — его можно поправить. Из этих примеров дообучим модель на ваш вкус.</p>`
     + `<div class="row">${ico('doc')}<div class="what"><b>Сохранено примеров: ${st.dataset}</b><p>${st.dataset >= 300 ? 'Хватит для первого дообучения.' : `Для первого дообучения нужно 300–500 — осталось ${Math.max(0, 300 - st.dataset)}.`}</p></div><div class="acts"><button class="btn quiet" data-folder="dataset">${ico('folder')}Открыть папку</button></div></div></div>`;
   h += `<div class="sec"><h2>${ico('gear')}О программе</h2>`
     + `<div class="row">${ico('eye')}<div class="what"><b>SilmAI ${esc(st.version)}</b><p>Новые версии собираются на GitHub.</p></div><div class="acts"><button class="btn quiet" data-url="https://github.com/${esc(st.repo)}/releases">${ico('ext')}Версии</button></div></div>`
     + `<div class="row">${ico('folder')}<div class="what"><b>Папка данных</b><p class="path">${esc(st.home)}</p><p>Чаты, проекты, навыки, модели, движок, примеры для обучения и журнал silm.log.</p></div><div class="acts"><button class="btn quiet" data-folder="home">${ico('folder')}Открыть</button></div></div>`
     + `<div class="row">${ico(st.browser ? 'globe' : 'warn', st.browser ? '' : 'off')}<div class="what"><b>Браузер для снимков</b><p class="path">${esc(st.browser || 'не найден — для «Проверить и исправить» нужен Edge или Chrome')}</p></div><div></div></div></div>`;
-  const ae = document.activeElement, keepId = ae && ['pullName', 'movePath'].includes(ae.id) ? ae.id : null, keep = keepId ? ae.value : null;
+  const ae = document.activeElement, keepId = ae && ['pullName', 'movePath', 'trTitle', 'trFolder'].includes(ae.id) ? ae.id : null, keep = keepId ? ae.value : null;
   $('#pageCol').innerHTML = h;
   if (keepId && $('#' + keepId)) { $('#' + keepId).value = keep; $('#' + keepId).focus(); }
   const mp = $('#movePath');
   if (mp) mp.onchange = () => moveTarget(mp.value.trim());
+  for (const id of ['trTitle', 'trFolder']) {
+    const el = $('#' + id);
+    if (el) el.oninput = () => { S.train[id === 'trTitle' ? 'title' : 'folder'] = el.value; };
+  }
   const f = $('#pullForm');
   if (f) {
     f.onsubmit = e => { e.preventDefault(); const n = $('#pullName').value.trim(); if (n) { startTask({kind: 'pull', name: n}); $('#pullName').value = ''; } };
   }
+}
+const LENGTH = {short: ['Быстро', 'меньше точность'], normal: ['Обычно', 'лучше всего для начала'], long: ['Дольше', 'больше деталей, дольше']};
+function trainHtml() {
+  const tr = S.st.trainer || {}, ti = taskFor('trainer'), irun = ti && ti.state === 'running', tt = taskFor('train'), trun = tt && tt.state === 'running';
+  let h = `<div class="sec"><h2>${ico('wand')}Свой стиль картинок</h2><p class="lead">SilmAI Turbo учится на ваших фото и рисует так же: свет, цвет, материалы, место. Нужны 20–40 настоящих фото одной темы. Обучение идёт на видеокарте около 1–2 часов — в это время Дизайнер и картинки ждут.</p>`;
+  h += `<div class="row">${ico('chip', tr.installed ? 'ok' : '')}<div class="what"><b>Обучение · AI Toolkit</b>${tr.installed ? ' <span class="tag">установлено</span>' : ''}`
+    + `<p>${tr.installed ? 'Python, torch и AI Toolkit стоят в папке моделей.' : tr.moved ? 'Папку моделей перенесли — окружение обучения нужно поставить заново (базовая модель и ваши стили остаются).' : 'Ставится один раз: Python, torch для видеокарты и AI Toolkit — в папку моделей.'}</p>`
+    + `<div class="facts">${tr.installed ? (tr.torch ? `<span>${ico('chip')}torch ${esc(tr.torch)}</span>` : '') + (tr.gpu ? `<span>${ico('chip')}${esc(tr.gpu)}</span>` : '') : `<span>${ico('disk')}≈ ${size(tr.need || 9e9)}</span>`}<span>${ico('doc')}MIT</span></div></div>`
+    + `<div class="acts">${tr.installed || irun ? '' : `<button class="btn primary" data-task='{"kind":"trainer"}'>${ico('dl')}Установить</button>`}</div>${taskHtml(ti)}</div>`;
+  if (tr.installed) {
+    const f = S.train;
+    h += `<div class="sub">Обучить новый стиль</div>`;
+    if (trun) h += `<div class="row">${ico('wand', 'ok')}<div class="what"><b>${esc(tt.title)}</b><p>Видеокарта занята обучением. Можно остановить — следующий запуск того же стиля продолжит с последней сохранённой точки.</p></div><div></div>${taskHtml(tt)}</div>`;
+    else {
+      if (tt && tt.state !== 'running') h += `<div class="row">${ico(tt.state === 'done' ? 'check' : 'warn', tt.state === 'done' ? 'ok' : 'off')}<div class="what"><b>${esc(tt.title)}</b>${tt.state === 'done' ? '<p>Готово — выберите стиль под полем в чате картинок (SilmAI Turbo).</p>' : ''}</div><div class="acts">${tt.state === 'cancelled' && tt.spec ? `<button class="btn" data-train-again='${esc(JSON.stringify(tt.spec))}'>${ico('play')}Продолжить</button>` : ''}</div>${tt.state === 'done' ? '' : taskHtml(tt)}</div>`;
+      h += `<div class="trainform">`
+        + `<label class="fl">${ico('wand')}<span>Название</span><input class="field" id="trTitle" value="${esc(f.title)}" placeholder="Например: Дома Таллинна" maxlength="60" spellcheck="false"></label>`
+        + `<label class="fl">${ico('folder')}<span>Папка с фото</span><input class="field" id="trFolder" value="${esc(f.folder)}" placeholder="Например: D:\\Фото\\Дома" spellcheck="false">${S.st.desktop ? `<button class="btn quiet" type="button" data-train-pick>${ico('folder')}Выбрать…</button>` : ''}</label>`
+        + `<div class="fl">${ico('chip')}<span>Длительность</span><div class="seg">${['short', 'normal', 'long'].filter(k => (tr.lengths || {})[k]).map(k => [k, tr.lengths[k]]).map(([k, n]) => `<button class="opt radio ${f.length === k ? 'on' : ''}" type="button" data-train-length="${k}"><span class="box2">${ico('check')}</span><span><b style="font-weight:500">${LENGTH[k][0]} · ${n} шагов</b><p>${LENGTH[k][1]}</p></span></button>`).join('')}</div></div>`
+        + `<p class="note">${tr.base_downloaded ? '' : `Первый раз SilmAI скачает базовую модель для обучения (≈ ${size(tr.base_need || 22e9)}). `}Подписи к фото сделает Дизайнер, он должен видеть картинки.</p>`
+        + `<div class="acts"><button class="btn primary" data-train-go>${ico('play')}Начать обучение</button></div></div>`;
+    }
+  }
+  if ((tr.styles || []).length) {
+    h += `<div class="sub">Ваши стили</div>`;
+    for (const x of tr.styles) {
+      const conf = S.confirm === 'style:' + x.name;
+      h += `<div class="row">${ico('wand', x.name === S.st.settings.image_style ? 'ok' : '')}<div class="what"><b>${esc(x.title)}</b>${x.name === S.st.settings.image_style ? ' <span class="tag">включён</span>' : ''}`
+        + `<div class="facts">${x.photos ? `<span>${ico('img')}${x.photos} фото</span>` : ''}${x.steps ? `<span>${ico('chip')}${x.steps} шагов</span>` : ''}<span>${ico('disk')}${size(x.size)}</span></div></div>`
+        + `<div class="acts"><button class="btn quiet" data-use-style="${esc(x.name)}">${x.name === S.st.settings.image_style ? 'Выключить' : 'Включить'}</button>`
+        + `<button class="btn quiet ${conf ? 'danger' : ''}" data-style-del="${esc(x.name)}" title="Удалить стиль">${ico('trash')}${conf ? 'Точно удалить?' : ''}</button></div></div>`;
+    }
+  }
+  return h + `</div>`;
 }
 const driveName = r => r.replace(/[\\/]+$/, '') || r;
 function driveFacts(dv) {
@@ -1396,7 +1454,7 @@ document.addEventListener('keydown', e => {
 });
 
 document.addEventListener('click', async e => {
-  const t = e.target.closest('[data-move-pick],[data-move-to],[data-ask],[data-move-ollama],[data-move-go],[data-move-cancel],[data-go],[data-menu],[data-model],[data-image-model],[data-cut-install],[data-up-install],[data-noreply],[data-vq],[data-size],[data-count],[data-strength],[data-set-project],[data-toggle-skill],[data-chat],[data-del],[data-act],[data-zoom],[data-unpin],[data-ratio],[data-vp],[data-setting],[data-task],[data-pull],[data-cancel],[data-url],[data-folder],[data-main-model],[data-main-image],[data-ollama-del],[data-ollama-start],[data-install-images],[data-new-project],[data-open-project],[data-save-project],[data-del-project],[data-new-in],[data-new-skill],[data-edit],[data-save-skill],[data-reset-skill],[data-del-skill],[data-skill-default],.zoom,#send,#attach');
+  const t = e.target.closest('[data-set-style],[data-train-length],[data-train-pick],[data-train-go],[data-train-again],[data-use-style],[data-style-del],[data-move-pick],[data-move-to],[data-ask],[data-move-ollama],[data-move-go],[data-move-cancel],[data-go],[data-menu],[data-model],[data-image-model],[data-cut-install],[data-up-install],[data-noreply],[data-vq],[data-size],[data-count],[data-strength],[data-set-project],[data-toggle-skill],[data-chat],[data-del],[data-act],[data-zoom],[data-unpin],[data-ratio],[data-vp],[data-setting],[data-task],[data-pull],[data-cancel],[data-url],[data-folder],[data-main-model],[data-main-image],[data-ollama-del],[data-ollama-start],[data-install-images],[data-new-project],[data-open-project],[data-save-project],[data-del-project],[data-new-in],[data-new-skill],[data-edit],[data-save-skill],[data-reset-skill],[data-del-skill],[data-skill-default],.zoom,#send,#attach');
   if (S.menu && !e.target.closest('.menu') && !(t && t.dataset.menu)) { S.menu = null; renderUnder(); }
   if (!t) return;
   const d = t.dataset;
@@ -1415,6 +1473,33 @@ document.addEventListener('click', async e => {
     }
     renderModels(); $('#movePath')?.focus(); return;
   }
+  if (d.trainLength) { S.train.length = d.trainLength; return renderModels(); }
+  if (d.trainPick !== undefined) {
+    const r = await post('/api/pick-folder', {raw: true});
+    if (r.error) return toast(r.error + ' Впишите путь в поле.');
+    if (r.picked) { S.train.folder = r.picked; renderModels(); }
+    return;
+  }
+  if (d.trainGo !== undefined || d.trainAgain) {
+    const body = d.trainAgain ? {...JSON.parse(d.trainAgain), again: true} : {kind: 'train', title: S.train.title.trim(), folder: S.train.folder.trim(), length: S.train.length};
+    if (!body.title) return toast('Назовите стиль'), $('#trTitle')?.focus();
+    if (!body.folder) return toast('Укажите папку с фото'), $('#trFolder')?.focus();
+    const r = await post('/api/tasks/start', body);
+    if (r.code === 'space') { await loadStorage(true); return askDrive([], r); }
+    if (r.error) return toast(r.error);
+    await refresh(); schedule(); return;
+  }
+  if (d.useStyle) {
+    S.st.settings = await post('/api/settings', {image_style: S.st.settings.image_style === d.useStyle ? '' : d.useStyle});
+    return renderModels();
+  }
+  if (d.styleDel) {
+    if (S.confirm !== 'style:' + d.styleDel) { S.confirm = 'style:' + d.styleDel; return renderModels(); }
+    S.confirm = null;
+    const r = await (await api('/api/styles/' + encodeURIComponent(d.styleDel), {method: 'DELETE'})).json();
+    if (r.error) return toast(r.error);
+    await refresh(); return;
+  }
   if (d.moveTo) { S.move = {root: d.moveTo, path: d.moveTo, target: null, free: null, ollama: true}; renderModels(); return moveTarget(d.moveTo); }
   if (d.ask) { await loadStorage(true); return askDrive([JSON.parse(d.ask)], {error: d.askWhy || ''}); }
   if (d.moveOllama !== undefined) { S.move.ollama = !S.move.ollama; return renderModels(); }
@@ -1423,6 +1508,11 @@ document.addEventListener('click', async e => {
     const m = S.move; if (!m || !m.target) return;
     S.move = null; S.wasMoving = true;
     return startTask({kind: 'move_models', path: m.target, ollama: m.ollama});
+  }
+  if (d.setStyle !== undefined) {
+    S.menu = null;
+    S.st.settings = await post('/api/settings', {image_style: d.setStyle});
+    return renderUnder();
   }
   if (d.imageModel) {
     if (S.busy) return;
@@ -1522,6 +1612,7 @@ document.addEventListener('click', async e => {
 });
 
 (async () => {
+  S.train = {title: '', folder: '', length: 'normal'};
   [S.st, S.prompts] = await Promise.all([get('/api/state'), get('/api/prompts')]);
   await loadLists();
   loadStorage(true);
