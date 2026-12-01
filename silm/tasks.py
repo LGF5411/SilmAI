@@ -1,4 +1,5 @@
 """Фоновые задачи (скачивание моделей и движка) и докачиваемая загрузка файлов."""
+import errno
 import logging
 import threading
 import time
@@ -16,10 +17,37 @@ class Cancelled(Exception):
     pass
 
 
+class NoSpace(RuntimeError):
+    """Не хватает места на диске: интерфейс предложит другой диск."""
+    code = "space"
+
+
+SPACE_WORDS = ("no space left", "not enough space", "disk full", "недостаточно места", "нет места")
+
+
+def no_space(e):
+    """Ошибка «диск заполнен»: ENOSPC (Linux) или ERROR_DISK_FULL / ERROR_HANDLE_DISK_FULL (Windows)."""
+    if isinstance(e, OSError) and (e.errno == errno.ENOSPC or getattr(e, "winerror", None) in (39, 112)):
+        return True
+    return any(w in str(e).lower() for w in SPACE_WORDS)
+
+
+def drive_label(p):
+    """«C:\\» → «C:»; «/» остаётся «/»."""
+    s = str(p)
+    return s.rstrip("\\/") or s
+
+
+def gb(n):
+    return f"{n / 1e9:.1f}".replace(".", ",") + " ГБ"
+
+
 class Task:
-    def __init__(self, kind, key, title):
+    def __init__(self, kind, key, title, spec=None):
         self.id = uuid.uuid4().hex[:8]
         self.kind, self.key, self.title = kind, key, title
+        self.spec = spec  # с чем запускали: после переноса моделей скачивание запускается заново
+        self.code = ""
         self.state = "running"
         self.done = self.total = 0
         self.speed = 0.0
@@ -44,14 +72,14 @@ class Task:
             self.message = message
 
     def public(self):
-        return {k: getattr(self, k) for k in ("id", "kind", "key", "title", "state", "done", "total", "speed", "message", "error")}
+        return {k: getattr(self, k) for k in ("id", "kind", "key", "title", "state", "done", "total", "speed", "message", "error", "code", "spec")}
 
 
 _tasks = {}
 _lock = threading.Lock()
 
 
-def start(kind, key, title, fn):
+def start(kind, key, title, fn, spec=None):
     """Запустить задачу; если такая же уже идёт — вернуть её."""
     with _lock:
         for t in _tasks.values():
@@ -60,7 +88,7 @@ def start(kind, key, title, fn):
         # старая остановленная или упавшая задача с тем же ключом больше не нужна: показываем новую
         for tid in [t.id for t in _tasks.values() if t.key == key]:
             _tasks.pop(tid, None)
-        task = Task(kind, key, title)
+        task = Task(kind, key, title, spec)
         _tasks[task.id] = task
 
     def run():
@@ -75,6 +103,7 @@ def start(kind, key, title, fn):
             log.exception("Задача %s упала", key)
             task.state = "error"
             task.error = str(e) or type(e).__name__
+            task.code = getattr(e, "code", "") or ""
         finally:
             task.finished = time.time()
 
@@ -88,6 +117,27 @@ def listing():
         for tid in [t.id for t in _tasks.values() if t.finished and now - t.finished > 120]:
             _tasks.pop(tid, None)
         return [t.public() for t in _tasks.values()]
+
+
+def pause(kinds):
+    """Остановить идущие скачивания (перед переносом моделей) → [(id, spec)] для повторного запуска."""
+    out = []
+    with _lock:
+        for t in _tasks.values():
+            if t.state == "running" and t.kind in kinds:
+                t.cancel_event.set()
+                out.append((t.id, t.spec))
+    return out
+
+
+def wait_stopped(ids, timeout=90):
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        with _lock:
+            if not any(t.state == "running" for t in _tasks.values() if t.id in ids):
+                return True
+        time.sleep(0.2)
+    return False
 
 
 def cancel(task_id):
@@ -126,12 +176,18 @@ def download(url, dest, task, base=0, grand_total=0):
             pos = 0
         size = pos + int(r.headers.get("Content-Length") or 0)
         total = grand_total or (base + size)
-        with open(part, "ab" if pos else "wb") as f:
-            for chunk in r.iter_content(chunk_size=1 << 20):
-                if chunk:
-                    f.write(chunk)
-                    pos += len(chunk)
-                    task.progress(base + pos, total)
+        try:
+            with open(part, "ab" if pos else "wb") as f:
+                for chunk in r.iter_content(chunk_size=1 << 20):
+                    if chunk:
+                        f.write(chunk)
+                        pos += len(chunk)
+                        task.progress(base + pos, total)
+        except OSError as e:
+            if not no_space(e):
+                raise
+            part.unlink(missing_ok=True)  # не оставляем диск забитым до нуля
+            raise NoSpace(f"На диске {drive_label(dest.anchor or dest.parent)} закончилось место.") from e
     if size and pos < size:
         raise RuntimeError("Связь оборвалась. Нажмите кнопку ещё раз — файл докачается с того же места.")
     part.replace(dest)

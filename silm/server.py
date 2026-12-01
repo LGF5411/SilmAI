@@ -155,48 +155,123 @@ def moving():
     return any(t["kind"] == "move" and t["state"] == "running" for t in tasks.listing())
 
 
+DL_KINDS = {"pull", "engine", "upscaler", "cutout", "image_model"}
+
+
+def _left(f, size):
+    """Сколько ещё скачать в файл f при полном размере size (учитывая готовый файл и .part)."""
+    if f.exists():
+        return 0
+    part = f.with_name(f.name + ".part")
+    return max(0, size - (part.stat().st_size if part.exists() else 0))
+
+
+def need_bytes(body):
+    """Сколько места нужно скачиванию (0 — неизвестно или уже скачано)."""
+    kind = body.get("kind")
+    if kind == "image_model" and body.get("id") in images.CATALOG:
+        m = images.CATALOG[body["id"]]
+        d = images._model_dir(body["id"])
+        have = 0
+        for name, _url in m["files"]:
+            f = d / name
+            part = f.with_name(name + ".part")
+            have += f.stat().st_size if f.exists() else part.stat().st_size if part.exists() else 0
+        return max(0, m["size"] - have)
+    if kind == "engine":
+        return images.ENGINE_SIZE + 1_400_000_000  # архив + распакованный движок
+    if kind == "cutout":
+        return _left(cutout.model_path(), cutout.MODEL["size"])
+    if kind == "upscaler":
+        return _left(paths.UPSCALE / images.UPSCALER["file"], images.UPSCALER["size"])
+    return 0
+
+
+def _pull(name):
+    def run(task):
+        task.progress(0, 0, "Запускаю Ollama")
+        if not ollama.ensure_running():
+            raise RuntimeError("Ollama не запущена — установите её с ollama.com")
+        try:
+            ollama.pull(name, task)
+        except RuntimeError as e:
+            if tasks.no_space(e):
+                drive = tasks.drive_label(storage.drive_of(storage.ollama_models_dir()))
+                raise tasks.NoSpace(f"На диске {drive} закончилось место для моделей Дизайнера.") from e
+            raise
+    return run
+
+
+def start_task(body, from_move=False):
+    """Запустить фоновую задачу по описанию body → (ответ, http-код)."""
+    kind = body.get("kind")
+    if moving() and not from_move:
+        return {"error": "Идёт перенос моделей — дождитесь его"}, 409
+    if kind == "move_models":
+        return start_move(body)
+    if kind not in DL_KINDS:
+        return {"error": "Неизвестная задача"}, 400
+    if kind == "pull" and not re.fullmatch(r"[\w.:/-]{1,120}", body.get("name", "")):
+        return {"error": "Неверное имя модели"}, 400
+    if kind == "image_model" and body.get("id", "") not in images.CATALOG:
+        return {"error": "Неизвестная модель"}, 400
+    short = storage.short_of_space(need_bytes(body))
+    if short:
+        return short, 409
+    spec = {k: body[k] for k in ("kind", "id", "name") if k in body}
+    if kind == "pull":
+        t = tasks.start("pull", f"pull:{body['name']}", body["name"], _pull(body["name"]), spec)
+    elif kind == "engine":
+        t = tasks.start("engine", "engine", "Движок картинок", images.install_engine, spec)
+    elif kind == "upscaler":
+        t = tasks.start("upscaler", "upscaler", "Увеличение картинок", images.install_upscaler, spec)
+    elif kind == "cutout":
+        t = tasks.start("cutout", "cutout", "Удаление фона", cutout.install, spec)
+    else:
+        mid = body["id"]
+        t = tasks.start("image_model", f"image:{mid}", images.CATALOG[mid]["title"],
+                        lambda task: images.download_model(mid, task), spec)
+    return t.public(), 200
+
+
+def start_move(body):
+    """Перенос моделей на другой диск. Идущие скачивания останавливаются и после переноса продолжаются там;
+    then — скачивания, ради которых выбирали диск."""
+    target = (body.get("path") or "").strip()
+    why = storage.busy_reason(gpu_lock.locked())
+    if why:
+        return {"error": why}, 409
+    if not target:
+        return {"error": "Не выбрана папка"}, 400
+    then = body.get("then") or []
+    then = [s for s in (then if isinstance(then, list) else [then]) if isinstance(s, dict) and s.get("kind") in DL_KINDS]
+    paused = tasks.pause(DL_KINDS)
+    resume, seen = [], set()
+    for spec in [s for _, s in paused] + then:
+        key = json.dumps(spec, sort_keys=True) if spec else None
+        if key and key not in seen:
+            seen.add(key)
+            resume.append(spec)
+
+    def run(task):
+        if paused:
+            task.progress(0, 0, "Останавливаю скачивания")
+            tasks.wait_stopped([i for i, _ in paused])
+        storage.move(task, target, bool(body.get("ollama", True)))
+        for spec in resume:
+            res, _code = start_task(spec, from_move=True)
+            if res.get("error"):
+                log.warning("После переноса не запустилось %s: %s", spec, res["error"])
+
+    drive = tasks.drive_label(storage.drive_of(storage.target_for(target)))
+    t = tasks.start("move", "move", f"Перенос моделей на {drive}", run)
+    return t.public(), 200
+
+
 @app.post("/api/tasks/start")
 def task_start():
-    body = request.json or {}
-    kind = body.get("kind")
-    if moving():
-        return jsonify(error="Идёт перенос моделей — дождитесь его"), 409
-    if kind == "move_models":
-        target = (body.get("path") or "").strip()
-        why = storage.busy_reason([t for t in tasks.listing() if t["state"] == "running"], gpu_lock.locked())
-        if why:
-            return jsonify(error=why), 409
-        if not target:
-            return jsonify(error="Не выбрана папка"), 400
-        t = tasks.start("move", "move", "Перенос моделей", lambda task: storage.move(task, target, bool(body.get("ollama", True))))
-        return jsonify(t.public())
-    if kind == "pull":
-        name = body.get("name", "")
-        if not re.fullmatch(r"[\w.:/-]{1,120}", name):
-            return jsonify(error="Неверное имя модели"), 400
-
-        def run(task):
-            task.progress(0, 0, "Запускаю Ollama")
-            if not ollama.ensure_running():
-                raise RuntimeError("Ollama не запущена — установите её с ollama.com")
-            ollama.pull(name, task)
-
-        t = tasks.start("pull", f"pull:{name}", name, run)
-    elif kind == "engine":
-        t = tasks.start("engine", "engine", "Движок картинок", images.install_engine)
-    elif kind == "upscaler":
-        t = tasks.start("upscaler", "upscaler", "Увеличение картинок", images.install_upscaler)
-    elif kind == "cutout":
-        t = tasks.start("cutout", "cutout", "Удаление фона", cutout.install)
-    elif kind == "image_model":
-        mid = body.get("id", "")
-        if mid not in images.CATALOG:
-            return jsonify(error="Неизвестная модель"), 400
-        t = tasks.start("image_model", f"image:{mid}", images.CATALOG[mid]["title"],
-                        lambda task: images.download_model(mid, task))
-    else:
-        return jsonify(error="Неизвестная задача"), 400
-    return jsonify(t.public())
+    res, code = start_task(request.json or {})
+    return jsonify(res), code
 
 
 @app.post("/api/tasks/<tid>/cancel")
@@ -267,6 +342,13 @@ def api_storage():
     return jsonify(storage.status(fresh=request.args.get("fresh") == "1"))
 
 
+@app.post("/api/storage/keep")
+def api_storage_keep():
+    """«Оставить модели здесь» — больше не спрашивать, куда скачивать."""
+    storage.keep()
+    return jsonify(storage.status(fresh=True))
+
+
 @app.post("/api/pick-folder")
 def pick_folder():
     """Окно выбора папки (в программе); в браузере путь вписывают руками."""
@@ -274,7 +356,11 @@ def pick_folder():
         return jsonify(error="Только в окне программы"), 400
     import webview
     kind = getattr(getattr(webview, "FileDialog", None), "FOLDER", None) or webview.FOLDER_DIALOG
-    picked = WINDOW.create_file_dialog(kind)
+    try:
+        picked = WINDOW.create_file_dialog(kind)
+    except Exception as e:  # noqa: BLE001 — окно выбора не открылось: путь можно вписать руками
+        log.exception("Окно выбора папки не открылось")
+        return jsonify(error=f"Окно выбора папки не открылось: {e}", manual=True)
     if isinstance(picked, (list, tuple)):
         picked = picked[0] if picked else None
     if not picked:
@@ -291,7 +377,7 @@ def storage_target():
     t = storage.target_for(raw)
     if not t.is_absolute():
         return jsonify(error="Нужен полный путь, например D:\\SilmAI"), 400
-    return jsonify(target=str(t), free=storage._free(t), drive=t.anchor)
+    return jsonify(target=str(t), free=storage._free(t), drive=storage.drive_of(t))
 
 
 @app.post("/api/upload")

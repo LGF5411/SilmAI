@@ -30,6 +30,21 @@ os.environ["FAKE_WEBM"] = os.path.join(os.path.dirname(os.path.abspath(__file__)
 images.UPSCALER["url"] = f"{mirror}/f/esrgan.bin"
 cutout.MODEL["url"] = f"{mirror}/redirect/isnet-general-use.onnx"
 server.TOKEN = "test-token"
+# диски для проверки выбора диска: FAKE_DRIVES="/tmp=5e9:sys;/tmp/silm-dd=400e9" (корень=свободно[:sys])
+if os.environ.get("FAKE_DRIVES"):
+    from silm import storage
+    fake = []
+    for item in os.environ["FAKE_DRIVES"].split(";"):
+        root, _, rest = item.partition("=")
+        free, _, flag = rest.partition(":")
+        os.makedirs(root, exist_ok=True)
+        fake.append({"root": root, "label": "", "free": int(float(free)), "total": int(float(free)) * 2, "system": flag == "sys"})
+    storage.drives = lambda: [dict(d) for d in fake]
+
+    def fake_free(p):
+        root = storage.drive_of(p, fake)
+        return next((d["free"] for d in fake if d["root"] == root), None)
+    storage._free = fake_free
 from silm import logs, paths  # noqa: E402
 
 logs.setup()

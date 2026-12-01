@@ -37,6 +37,7 @@ def run(argv):
         h = {"X-Silm-Token": server.TOKEN}
         check("api-state", lambda: _state(srv, h))
         check("api-token", lambda: _token(srv))
+        check("drives", lambda: _drives(srv, h))
         check("render", lambda: _render(srv, h))
         check("cutout-runtime", _cutout_runtime)
         if "--with-engine" in argv:
@@ -71,6 +72,17 @@ def _state(srv, h):
         if r.status_code != 200 or len(r.content) < 10_000:
             raise RuntimeError(f"нет шрифта {font} в программе")
     return {"version": st["version"], "ollama": st["ollama"]["running"], "browser": st["browser"]}
+
+
+def _drives(srv, h):
+    """Диски для выбора папки моделей: есть системный, место считается, папка моделей на одном из них."""
+    sto = requests.get(f"{srv.url}/api/storage?fresh=1", headers=h, timeout=60).json()
+    ds = sto["drives"]
+    if not ds or not any(d["system"] for d in ds) or not all(d["total"] > 0 for d in ds):
+        raise RuntimeError(f"диски не найдены: {ds}")
+    if sto["drive"].lower() not in [d["root"].lower() for d in ds]:
+        raise RuntimeError(f"папка моделей {sto['root']} не на найденном диске ({sto['drive']})")
+    return [f"{d['root']} {d['free'] // 10**9}/{d['total'] // 10**9} ГБ{' системный' if d['system'] else ''}" for d in ds]
 
 
 def _token(srv):

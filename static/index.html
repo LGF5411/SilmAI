@@ -313,11 +313,19 @@ p.bad svg{width:14px;height:14px}
 .dlg-head h3{margin:0 0 4px;font-size:18px;font-weight:500}
 .dlg-head p{margin:0;color:var(--muted);font-size:13.5px}
 .dlg-body{padding:14px 24px;overflow:auto;display:grid;gap:12px}
+.dlg-body .drives{display:grid}
 .dlg-req{display:flex;gap:10px;align-items:flex-start;font-size:13px;color:var(--muted)}
 .dlg-req img{height:64px;border-radius:8px}
 .dlg-req span{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
 .dlg-foot{display:flex;gap:8px;align-items:center;padding:12px 24px 20px;border-top:1px solid var(--line2)}
 .dlg-foot .grow{font-size:12.5px;color:var(--muted)}
+.dlg.narrow{width:min(560px,100%)}
+.dlg .note{margin:2px 0 0;font-size:13px;color:var(--ink2)}
+.dlg .note b{font-weight:500}
+.opt.radio .box2{border-radius:50%}
+.dlg .drives .opt{padding:11px 0}
+.dlg .drives .opt:first-child{border-top:0}
+.opt[disabled]{opacity:.55;cursor:default}
 .zoom{position:fixed;inset:0;background:rgba(13,27,36,.82);z-index:40;display:grid;place-items:center;cursor:zoom-out;padding:32px;overflow:auto}
 .zoom img{max-width:100%;border-radius:8px}
 .toast{position:fixed;left:50%;bottom:26px;transform:translateX(-50%);background:var(--ink);color:#fff;padding:10px 18px;border-radius:12px;font-size:13px;z-index:50;
@@ -501,7 +509,8 @@ function renderAnswer(text, mi) {
 }
 function taskHtml(t, label) {
   if (!t || t.state === 'done') return '';
-  if (t.state === 'error') return `<div class="task"><div class="line"><span class="bad">${esc(t.error)}</span></div></div>`;
+  if (t.state === 'error') return `<div class="task"><div class="line"><span class="bad">${esc(t.error)}</span>`
+    + (t.code === 'space' && t.spec ? `<button class="btn" data-ask='${esc(JSON.stringify(t.spec))}' data-ask-why="${esc(t.error)}">${ico('disk')}Выбрать другой диск</button>` : '') + `</div></div>`;
   if (t.state === 'cancelled') return `<div class="task"><div class="line"><span>${esc(t.message)}</span></div></div>`;
   const pct = t.total ? Math.min(100, Math.floor(t.done / t.total * 100)) : 0;
   const info = [label || t.message, t.total ? `${pct}% · ${size(t.done) || '0 МБ'} из ${size(t.total)}` : '', t.speed > 1e5 ? size(t.speed) + '/с' : ''].filter(Boolean).join(' · ');
@@ -1001,29 +1010,117 @@ function renderModels() {
     f.onsubmit = e => { e.preventDefault(); const n = $('#pullName').value.trim(); if (n) { startTask({kind: 'pull', name: n}); $('#pullName').value = ''; } };
   }
 }
+const driveName = r => r.replace(/[\\/]+$/, '') || r;
+function driveFacts(dv) {
+  const low = dv.free < 30e9;
+  return `<div class="facts"><span class="${low ? 'no' : ''}">${ico(low ? 'warn' : 'disk')}свободно ${size(dv.free) || '0 МБ'} из ${size(dv.total)}</span>${dv.system ? `<span>${ico('pc')}системный</span>` : ''}</div>`;
+}
 function storageHtml() {
   const sto = S.storage, tm = taskFor('move'), mrun = tm && tm.state === 'running';
-  let h = `<div class="sec"><h2>${ico('disk')}Где хранятся модели</h2>`;
+  let h = `<div class="sec"><h2>${ico('disk')}Где хранятся модели</h2><p class="lead">Сюда SilmAI скачивает всё: движок, модели картинок и видео, удаление фона, увеличение и модели Дизайнера. Выберите диск, где больше места.</p>`;
   if (!sto) return h + `<div class="row">${ico('disk')}<div class="what"><p>Считаю место на дисках…</p></div><div></div></div></div>`;
   const other = sto.ollama_drive.toLowerCase() !== sto.drive.toLowerCase();
-  h += `<div class="row">${ico('folder')}<div class="what"><b>${sto.custom ? 'Своя папка' : 'Папка программы'}</b><p class="path">${esc(sto.root)}</p>`
-    + `<div class="facts"><span>${ico('img')}SilmAI · ${size(sto.silm) || '0 МБ'}</span><span>${ico('eye')}Ollama · ${size(sto.ollama) || '0 МБ'}${other ? ` на ${esc(sto.ollama_drive)}` : ''}</span>`
-    + (sto.free != null ? `<span>${ico('disk')}свободно на ${esc(sto.drive)} ${size(sto.free)}</span>` : '') + `</div>`
+  h += `<div class="row">${ico('folder')}<div class="what"><b>Папка моделей</b><p class="path">${esc(sto.root)}</p>`
+    + `<div class="facts"><span>${ico('img')}SilmAI · ${size(sto.silm) || '0 МБ'}</span><span>${ico('eye')}Дизайнер (Ollama) · ${size(sto.ollama) || '0 МБ'}${other ? ` на ${esc(driveName(sto.ollama_drive))}` : ''}</span></div>`
     + (sto.available ? '' : `<p class="bad">${ico('warn')}Папка недоступна — подключите диск или перенесите модели заново</p>`)
-    + `</div><div class="acts">${mrun || S.move ? '' : `<button class="btn" data-move-pick>${ico('folder')}Перенести…</button>`}</div>${taskHtml(tm)}</div>`;
+    + `</div><div class="acts">${mrun || S.move ? '' : `<button class="btn quiet" data-move-pick>${ico('folder')}Другая папка…</button>`}</div>${taskHtml(tm)}</div>`;
+  for (const dv of sto.drives || []) {
+    const cur = dv.root.toLowerCase() === sto.drive.toLowerCase(), chosen = S.move && S.move.root === dv.root;
+    h += `<div class="row">${ico('disk', cur ? 'ok' : '')}<div class="what"><b>Диск ${esc(driveName(dv.root))}</b>${dv.label ? ` · ${esc(dv.label)}` : ''}${cur ? ` <span class="tag">${ico('check')}модели здесь</span>` : ''}${driveFacts(dv)}</div>`
+      + `<div class="acts">${cur || mrun || chosen ? '' : `<button class="btn" data-move-to="${esc(dv.root)}">${ico('right')}Перенести сюда</button>`}</div></div>`;
+  }
   if (S.move && !mrun) {
-    const m = S.move, bytes = sto.silm + (m.ollama ? sto.ollama : 0);
+    const m = S.move, bytes = sto.silm + (m.ollama ? sto.ollama : 0), dl = tasksList().some(t => t.state === 'running' && DL.has(t.kind));
     h += `<div class="edit move">`
-      + (S.st.desktop ? '' : `<input class="field" id="movePath" value="${esc(m.path || '')}" placeholder="Папка на другом диске, например D:\\SilmAI" spellcheck="false">`)
-      + (m.target ? `<p class="note">Перенесу ${size(bytes) || 'модели'} в <b>${esc(m.target)}</b>${m.free != null ? ` · там свободно ${size(m.free)}` : ''}. ${m.ollama ? 'Ollama на время остановится. ' : ''}Старые копии удалятся только после проверки новых.</p>` : '')
+      + (S.st.desktop || m.root ? '' : `<input class="field" id="movePath" value="${esc(m.path || '')}" placeholder="Папка на другом диске, например D:\\SilmAI" spellcheck="false">`)
+      + (m.target ? `<p class="note">Перенесу ${size(bytes) || 'модели'} в <b>${esc(m.target)}</b>${m.free != null ? ` · там свободно ${size(m.free)}` : ''}. ${m.ollama ? 'Ollama на время остановится. ' : ''}${dl ? 'Идущие скачивания остановятся и продолжатся на новом месте. ' : ''}Старые копии удалятся только после проверки новых.</p>` : '')
       + `<button class="opt ${m.ollama ? 'on' : ''}" data-move-ollama><span class="box2">${ico('check')}</span><span><b style="font-weight:500">И модели Дизайнера (Ollama) · ${size(sto.ollama) || '0 МБ'}</b><p>Сейчас: ${esc(sto.ollama_dir)}. SilmAI сама пропишет Ollama новую папку.</p></span></button>`
       + `<div class="acts"><button class="btn primary" data-move-go ${m.target ? '' : 'disabled'}>${ico('check')}Перенести</button><button class="btn quiet" data-move-cancel>Отмена</button></div></div>`;
   }
   return h + `</div>`;
 }
-async function loadStorage() {
+async function loadStorage(quiet) {
   try { S.storage = await get('/api/storage?fresh=1'); } catch { return; }
-  if (S.view === 'models') renderModels();
+  if (!quiet && S.view === 'models') renderModels();
+}
+
+/* ---------- куда скачивать модели ---------- */
+const DL = new Set(['pull', 'engine', 'upscaler', 'cutout', 'image_model']);
+function askDrive(spec, why) {
+  if (!S.storage) return toast(why ? why.error : 'Не получилось узнать место на дисках');
+  S.ask = {spec, why, pick: null, target: null, path: '', ollama: true};
+  const cur = S.storage.drives.find(dv => dv.root.toLowerCase() === S.storage.drive.toLowerCase());
+  const best = S.storage.drives.filter(dv => !why || dv !== cur).sort((x, y) => y.free - x.free)[0];
+  if (best) pickDrive(best.root); else renderAsk();
+}
+async function pickDrive(root) {
+  const a = S.ask; if (!a) return;
+  a.pick = root; a.target = null;
+  if (root.toLowerCase() !== S.storage.drive.toLowerCase()) {
+    renderAsk();
+    const r = await post('/api/storage/target', {path: root});
+    if (S.ask !== a || a.pick !== root) return;
+    if (r.error) { a.pick = null; toast(r.error); } else a.target = r.target;
+  }
+  renderAsk();
+}
+function renderAsk() {
+  const a = S.ask, sto = S.storage;
+  let ov = document.querySelector('.overlay.ask');
+  if (!a) return ov && ov.remove();
+  if (!ov) {
+    ov = document.createElement('div'); ov.className = 'overlay ask';
+    ov.addEventListener('click', onAsk); document.body.append(ov);
+  }
+  const curRoot = sto.drive.toLowerCase(), here = a.pick && a.pick.toLowerCase() === curRoot;
+  const head = a.why ? `<h3>Не хватает места на диске ${esc(driveName(a.why.drive || sto.drive))}</h3><p>${a.why.need ? `Нужно ${size(a.why.need)}, свободно ${size(a.why.free) || '0 МБ'}. ` : ''}Выберите другой диск — модели переедут туда, и скачивание продолжится.</p>`
+    : `<h3>Куда скачивать модели?</h3><p>Модели занимают десятки гигабайт. SilmAI будет хранить и скачивать их на выбранный диск. Поменять можно в любой момент: «Модели» → «Где хранятся модели».</p>`;
+  let body = '<div class="drives">';
+  for (const dv of sto.drives) {
+    const cur = dv.root.toLowerCase() === curRoot, off = cur && !!a.why;
+    body += `<button class="opt radio ${a.pick === dv.root ? 'on' : ''}" data-ask-drive="${esc(dv.root)}" ${off ? 'disabled' : ''}><span class="box2">${ico('check')}</span><span><b style="font-weight:500">Диск ${esc(driveName(dv.root))}</b>${dv.label ? ` · ${esc(dv.label)}` : ''}${cur ? ` <span class="tag">${ico('check')}модели сейчас здесь</span>` : ''}${driveFacts(dv)}</span></button>`;
+  }
+  body += '</div>';
+  if (a.custom) body += `<input class="field" id="askPath" value="${esc(a.path)}" placeholder="Папка на другом диске, например D:\\SilmAI" spellcheck="false">`;
+  const bytes = sto.silm + (a.ollama ? sto.ollama : 0);
+  if (a.pick && !here) {
+    body += `<p class="note">${a.target ? `Папка: <b>${esc(a.target)}</b>. ` : ''}${bytes ? `То, что уже скачано (${size(bytes)}), переедет туда; старые копии удалятся после проверки новых.` : 'Скачанного пока нет — сразу начну скачивание туда.'}</p>`
+      + `<button class="opt ${a.ollama ? 'on' : ''}" data-ask-ollama><span class="box2">${ico('check')}</span><span><b style="font-weight:500">Модели Дизайнера (Ollama) — тоже туда</b><p>Сейчас: ${esc(sto.ollama_dir)} · ${size(sto.ollama) || '0 МБ'}. Ollama ненадолго перезапустится.</p></span></button>`;
+  }
+  const ok = a.pick && (here || a.target);
+  ov.innerHTML = `<div class="dlg narrow"><div class="dlg-head">${head}</div><div class="dlg-body">${body}</div>`
+    + `<div class="dlg-foot"><button class="btn quiet" data-ask-custom>${ico('folder')}Другая папка…</button><span class="grow"></span><button class="btn" data-ask-close>Отмена</button>`
+    + `<button class="btn primary" data-ask-go ${ok ? '' : 'disabled'}>${ico('dl')}${here ? 'Скачать сюда' : bytes ? 'Перенести и скачать' : 'Скачать туда'}</button></div></div>`;
+  const ap = ov.querySelector('#askPath');
+  if (ap) ap.onchange = async () => {
+    const v = ap.value.trim(); a.path = v; if (!v) return;
+    const r = await post('/api/storage/target', {path: v});
+    if (r.error) return toast(r.error);
+    a.pick = v; a.target = r.target; renderAsk();
+  };
+}
+async function onAsk(e) {
+  const a = S.ask, ov = e.currentTarget, b = e.target.closest('[data-ask-drive],[data-ask-ollama],[data-ask-custom],[data-ask-close],[data-ask-go]');
+  if (!a) return ov.remove();
+  if (e.target === ov || (b && b.dataset.askClose !== undefined)) { S.ask = null; return renderAsk(); }
+  if (!b) return;
+  const d = b.dataset;
+  if (d.askDrive) { a.custom = false; return pickDrive(d.askDrive); }
+  if (d.askOllama !== undefined) { a.ollama = !a.ollama; return renderAsk(); }
+  if (d.askCustom !== undefined) {
+    if (!S.st.desktop) { a.custom = true; a.pick = null; renderAsk(); return ov.querySelector('#askPath')?.focus(); }
+    const r = await post('/api/pick-folder');
+    if (r.error) { a.custom = true; a.pick = null; renderAsk(); return toast(r.error + ' Впишите путь в поле.'); }
+    if (!r.path || S.ask !== a) return;
+    a.pick = r.path; a.target = r.target; return renderAsk();
+  }
+  if (d.askGo !== undefined) {
+    const here = a.pick.toLowerCase() === S.storage.drive.toLowerCase();
+    S.ask = null; renderAsk();
+    if (here) { S.storage = await post('/api/storage/keep'); return startDownloads(a.spec, true); }
+    S.wasMoving = true;
+    return startTask({kind: 'move_models', path: a.pick, ollama: a.ollama, then: a.spec});
+  }
 }
 async function moveTarget(path) {
   if (!path) { S.move.target = null; return renderModels(); }
@@ -1068,9 +1165,23 @@ function schedule(now) {
   const fast = S.view === 'models' || anyRunning() || (S.st && S.st.ollama.installed && !S.st.ollama.running);
   pollTimer = setTimeout(async () => { await refresh(); schedule(); }, now === 0 ? 0 : fast ? 1200 : 8000);
 }
-async function startTask(body) {
+async function startTask(body, chosen) {
+  if (DL.has(body.kind)) return startDownloads([body], chosen);
   const r = await post('/api/tasks/start', body);
   if (r.error) return toast(r.error);
+  await refresh(); schedule();
+}
+async function startDownloads(list, chosen) {
+  if (!chosen) {
+    if (!S.storage) await loadStorage(true);
+    const sto = S.storage;
+    if (sto && !sto.asked && (sto.drives || []).length > 1) return askDrive(list);
+  }
+  for (const [i, body] of list.entries()) {
+    const r = await post('/api/tasks/start', body);
+    if (r.code === 'space') { await loadStorage(true); return askDrive(list.slice(i), r); }
+    if (r.error) { toast(r.error); break; }
+  }
   await refresh(); schedule();
 }
 async function loadLists() {
@@ -1280,12 +1391,12 @@ $('#critique').onclick = critique;
 $('#closep').onclick = closePreview;
 document.addEventListener('keydown', e => {
   if (e.key !== 'Escape') return;
-  document.querySelector('.zoom')?.remove(); document.querySelector('.overlay')?.remove();
+  document.querySelector('.zoom')?.remove(); document.querySelector('.overlay')?.remove(); S.ask = null;
   if (S.menu) { S.menu = null; renderUnder(); }
 });
 
 document.addEventListener('click', async e => {
-  const t = e.target.closest('[data-move-pick],[data-move-ollama],[data-move-go],[data-move-cancel],[data-go],[data-menu],[data-model],[data-image-model],[data-cut-install],[data-up-install],[data-noreply],[data-vq],[data-size],[data-count],[data-strength],[data-set-project],[data-toggle-skill],[data-chat],[data-del],[data-act],[data-zoom],[data-unpin],[data-ratio],[data-vp],[data-setting],[data-task],[data-pull],[data-cancel],[data-url],[data-folder],[data-main-model],[data-main-image],[data-ollama-del],[data-ollama-start],[data-install-images],[data-new-project],[data-open-project],[data-save-project],[data-del-project],[data-new-in],[data-new-skill],[data-edit],[data-save-skill],[data-reset-skill],[data-del-skill],[data-skill-default],.zoom,#send,#attach');
+  const t = e.target.closest('[data-move-pick],[data-move-to],[data-ask],[data-move-ollama],[data-move-go],[data-move-cancel],[data-go],[data-menu],[data-model],[data-image-model],[data-cut-install],[data-up-install],[data-noreply],[data-vq],[data-size],[data-count],[data-strength],[data-set-project],[data-toggle-skill],[data-chat],[data-del],[data-act],[data-zoom],[data-unpin],[data-ratio],[data-vp],[data-setting],[data-task],[data-pull],[data-cancel],[data-url],[data-folder],[data-main-model],[data-main-image],[data-ollama-del],[data-ollama-start],[data-install-images],[data-new-project],[data-open-project],[data-save-project],[data-del-project],[data-new-in],[data-new-skill],[data-edit],[data-save-skill],[data-reset-skill],[data-del-skill],[data-skill-default],.zoom,#send,#attach');
   if (S.menu && !e.target.closest('.menu') && !(t && t.dataset.menu)) { S.menu = null; renderUnder(); }
   if (!t) return;
   const d = t.dataset;
@@ -1298,11 +1409,14 @@ document.addEventListener('click', async e => {
     S.move = {path: '', target: null, free: null, ollama: true};
     if (S.st.desktop) {
       const r = await post('/api/pick-folder');
+      if (r.error) { S.st.desktop = false; renderModels(); toast(r.error + ' Впишите путь в поле.'); S.st.desktop = true; return $('#movePath')?.focus(); }
       if (!r.path) { S.move = null; return renderModels(); }
       return moveTarget(r.path);
     }
     renderModels(); $('#movePath')?.focus(); return;
   }
+  if (d.moveTo) { S.move = {root: d.moveTo, path: d.moveTo, target: null, free: null, ollama: true}; renderModels(); return moveTarget(d.moveTo); }
+  if (d.ask) { await loadStorage(true); return askDrive([JSON.parse(d.ask)], {error: d.askWhy || ''}); }
   if (d.moveOllama !== undefined) { S.move.ollama = !S.move.ollama; return renderModels(); }
   if (d.moveCancel !== undefined) { S.move = null; return renderModels(); }
   if (d.moveGo !== undefined) {
@@ -1366,9 +1480,7 @@ document.addEventListener('click', async e => {
   if (d.pull) return startTask({kind: 'pull', name: d.pull});
   if (d.installImages !== undefined) {
     const im = imgModel();
-    if (!S.st.images.engine.installed) await post('/api/tasks/start', {kind: 'engine'});
-    if (!im.installed) await post('/api/tasks/start', {kind: 'image_model', id: im.id});
-    await refresh(); schedule(); return;
+    return startDownloads([!S.st.images.engine.installed && {kind: 'engine'}, !im.installed && {kind: 'image_model', id: im.id}].filter(Boolean));
   }
   if (d.cancel) { await post(`/api/tasks/${d.cancel}/cancel`); return refresh(); }
   if (d.url) return post('/api/open', {url: d.url});
@@ -1412,6 +1524,7 @@ document.addEventListener('click', async e => {
 (async () => {
   [S.st, S.prompts] = await Promise.all([get('/api/state'), get('/api/prompts')]);
   await loadLists();
+  loadStorage(true);
   document.title = S.st.name;
   newChat();
   schedule();

@@ -1,4 +1,5 @@
-"""Где лежат модели: перенос моделей SilmAI (движок, картинки, удаление фона) и Ollama на другой диск.
+"""Где лежат модели: выбор диска, проверка места и перенос моделей SilmAI (движок, картинки, видео, удаление фона,
+увеличение) и Ollama на другой диск.
 
 Порядок безопасный: сначала копия и сверка размеров, потом переключение путей, и только потом удаление
 старых файлов. Если копирование сорвалось — новая папка чистится, старые модели остаются на месте.
@@ -13,10 +14,11 @@ import time
 from pathlib import Path
 
 from . import ollama, paths
-from .tasks import Cancelled
+from .tasks import Cancelled, NoSpace, drive_label, gb, no_space
 
 log = logging.getLogger(__name__)
 CHUNK = 16 << 20
+MARGIN = 1 << 30  # сколько оставить свободным после скачивания, чтобы не забить диск до нуля
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 _cache = {"t": 0.0, "data": None}
 
@@ -83,6 +85,73 @@ def _free(p):
         return None
 
 
+def drives():
+    """Несъёмные диски с местом: [{root, label, free, total, system}]. Вне Windows — один корень."""
+    out = []
+    if paths.WINDOWS:
+        import ctypes
+        k32 = ctypes.windll.kernel32
+        sysd = (os.environ.get("SystemDrive") or "C:").rstrip("\\").upper()
+        mask = k32.GetLogicalDrives()
+        for i in range(26):
+            if not mask >> i & 1:
+                continue
+            root = f"{chr(65 + i)}:\\"
+            if k32.GetDriveTypeW(ctypes.c_wchar_p(root)) != 3:  # только DRIVE_FIXED: без флешек, сети и CD
+                continue
+            try:
+                u = shutil.disk_usage(root)
+            except OSError:
+                continue
+            name = ctypes.create_unicode_buffer(261)
+            k32.GetVolumeInformationW(ctypes.c_wchar_p(root), name, 261, None, None, None, None, 0)
+            out.append({"root": root, "label": name.value, "free": u.free, "total": u.total,
+                        "system": root[:2].upper() == sysd})
+        return out
+    try:
+        u = shutil.disk_usage(Path.home())
+        out.append({"root": "/", "label": "", "free": u.free, "total": u.total, "system": True})
+    except OSError:
+        pass
+    return out
+
+
+def drive_of(p, items=None):
+    """Корень диска, на котором лежит путь (самый длинный подходящий)."""
+    q = Path(p)
+    best = None
+    for d in items if items is not None else drives():
+        r = Path(d["root"])
+        if (q == r or q.is_relative_to(r)) and (best is None or len(str(r)) > len(str(best))):
+            best = r
+    return str(best) if best else (q.anchor or str(q))
+
+
+def short_of_space(need, where=None):
+    """None — место есть; иначе ответ для интерфейса (код space)."""
+    where = Path(where or paths.MODELS_DIR or paths.HOME)
+    free = _free(where)
+    if not need or free is None or free >= need + MARGIN:
+        return None
+    drive = drive_of(where)
+    return {"error": f"На диске {drive_label(drive)} не хватает места: нужно {gb(need + MARGIN)}, свободно {gb(free)}.",
+            "code": "space", "need": need + MARGIN, "free": free, "drive": drive}
+
+
+def ensure_space(need, where=None):
+    short = short_of_space(need, where)
+    if short:
+        raise NoSpace(short["error"])
+
+
+def keep():
+    """«Оставить здесь»: выбор диска сделан, больше не спрашиваем."""
+    if not paths.STORAGE.exists():
+        paths.STORAGE.write_text(json.dumps({"models_dir": str(paths.MODELS_DIR) if paths.MODELS_DIR else None},
+                                            ensure_ascii=False, indent=2), "utf-8")
+    _cache["data"] = None
+
+
 def _silm_parts():
     return [("engine", paths.ENGINE, Path("engine") / "sd"), ("image", paths.IMAGE_MODELS, Path("image")),
             ("cutout", paths.CUTOUT, Path("cutout")), ("upscale", paths.UPSCALE, Path("upscale"))]
@@ -93,11 +162,13 @@ def status(fresh=False):
         return _cache["data"]
     root = paths.MODELS_DIR or paths.HOME
     ol = ollama_models_dir()
+    ds = drives()
     data = {
         "root": str(root), "custom": paths.MODELS_DIR is not None, "available": root.exists(),
-        "silm": sum(dir_size(p) for _, p, _ in _silm_parts()), "free": _free(root), "drive": root.anchor or str(root),
+        "asked": paths.STORAGE.exists(), "drives": ds,
+        "silm": sum(dir_size(p) for _, p, _ in _silm_parts()), "free": _free(root), "drive": drive_of(root, ds),
         "ollama_dir": str(ol), "ollama": dir_size(ol),
-        "ollama_free": _free(ol), "ollama_drive": ol.anchor or str(ol),
+        "ollama_free": _free(ol), "ollama_drive": drive_of(ol, ds),
     }
     _cache.update(t=time.time(), data=data)
     return data
@@ -183,7 +254,8 @@ def move(task, picked, include_ollama=True):
     total = sum(dir_size(s) for _, s, _ in work)
     free = _free(target) or 0
     if work and not all(_same_device(s, target) for _, s, _ in work) and total + (1 << 30) > free:
-        raise RuntimeError(f"На диске {target.anchor} свободно {free / 1e9:.1f} ГБ, а нужно {total / 1e9:.1f} ГБ")
+        raise NoSpace(f"На диске {drive_label(drive_of(target))} не хватит места для переноса: нужно {gb(total + (1 << 30))}, "
+                      f"свободно {gb(free)}")
     log.info("Перенос моделей в %s: %d ГБ, Ollama %s", target, total // 10**9, include_ollama)
 
     from . import cutout
@@ -200,7 +272,7 @@ def move(task, picked, include_ollama=True):
         for name, src, dst in work:
             label = {"engine": "движок", "image": "модели картинок", "cutout": "удаление фона", "upscale": "увеличение", "ollama": "модели Ollama"}[name]
             for f in sorted(src.rglob("*")):
-                if not f.is_file() or f.name.endswith(".part"):
+                if not f.is_file():  # недокачанные .part тоже: скачивание продолжится на новом месте
                     continue
                 out = dst / f.relative_to(src)
                 if out.exists() and out.stat().st_size == f.stat().st_size:
@@ -208,7 +280,7 @@ def move(task, picked, include_ollama=True):
                     continue
                 created.append(out)
                 done = _copy(f, out, task, done, total, f"Переношу {label}: {f.name}")
-    except BaseException:
+    except BaseException as e:
         for f in created:
             try:
                 f.unlink()
@@ -216,6 +288,9 @@ def move(task, picked, include_ollama=True):
                 pass
         if ollama_stopped:
             ollama.ensure_running()
+        if isinstance(e, OSError) and no_space(e):
+            raise NoSpace(f"На диске {drive_label(drive_of(target))} не хватило места для переноса. "
+                          "Модели остались на старом месте.") from e
         raise
 
     # переключение: с этого места SilmAI и Ollama смотрят в новую папку
@@ -235,12 +310,12 @@ def move(task, picked, include_ollama=True):
     log.info("Модели перенесены в %s", target)
 
 
-def busy_reason(tasks_running, gpu_busy):
-    if tasks_running:
-        return "Сейчас идёт скачивание — дождитесь его или остановите"
+def busy_reason(gpu_busy):
+    """Скачивания перенос не держит (они останавливаются и продолжаются на новом месте), работа модели — держит."""
     if gpu_busy:
         return "Сейчас работает модель — дождитесь ответа или картинки"
     return None
 
 
-__all__ = ["status", "move", "target_for", "apply_env", "ollama_models_dir", "busy_reason", "Cancelled"]
+__all__ = ["status", "move", "target_for", "apply_env", "ollama_models_dir", "busy_reason", "drives", "drive_of",
+           "short_of_space", "ensure_space", "keep", "Cancelled"]
