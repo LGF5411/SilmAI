@@ -20,7 +20,9 @@ images.CATALOG["sdxl"]["files"] = [("sd_xl_base_1.0.safetensors", f"{mirror}/red
 images.CATALOG["zimage"]["files"] = [("z_image_turbo-Q8_0.gguf", f"{mirror}/f/zimage.bin"),
                                      ("Qwen3-4B-Instruct-2507-Q6_K.gguf", f"{mirror}/f/qwen.bin"),
                                      ("ae.safetensors", f"{mirror}/f/vae.bin")]
-images.UPSCALER["url"] = f"{mirror}/f/esrgan.bin"
+images.CATALOG["klein"]["files"] = [("flux-2-klein-4b-Q8_0.gguf", f"{mirror}/f/qwen.bin"),
+                                    ("Qwen3-4B-Q6_K.gguf", f"{mirror}/f/vae.bin"),
+                                    ("flux2-vae.safetensors", f"{mirror}/f/vae.bin")]
 images.UPSCALER["url"] = f"{mirror}/f/esrgan.bin"
 cutout.MODEL["url"] = f"{mirror}/redirect/isnet-general-use.onnx"
 server.TOKEN = "test-token"

@@ -136,6 +136,12 @@ body.home .dock-in{max-width:720px}
 .menu button.it.one b{flex:1}
 .menu .dim{color:var(--muted);font-size:12.5px;font-variant-numeric:tabular-nums}
 .tbtn .lbl.full{max-width:none!important}
+.pending .replychip{display:flex;align-items:center;gap:9px;background:var(--glass2);border:1px solid var(--line2);border-radius:12px;padding:5px 10px 5px 5px;font-size:13px;color:var(--ink2)}
+.pending .replychip img{height:36px;width:36px;object-fit:cover;border-radius:8px;box-shadow:none}
+.pending .replychip span{display:flex;align-items:center;gap:6px}
+.pending .replychip button{position:static;background:none;color:var(--muted);width:20px;height:20px}
+.pending .replychip button:hover{color:var(--ink)}
+.pending .replychip button svg{width:13px;height:13px;stroke-width:1.8}
 .sizeform{display:flex;gap:8px;align-items:center;padding:10px 6px 4px}
 .sizeform .field{padding:7px 10px;min-width:0}
 .sizeform span{color:var(--muted)}
@@ -356,6 +362,7 @@ p.bad svg{width:14px;height:14px}
   <symbol id="i-doc" viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6V3ZM14 3v4h4M9 12h6M9 16h6"/></symbol>
   <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 5v14l12-7L7 5Z"/></symbol>
   <symbol id="i-pen" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16v4ZM14 6l4 4"/></symbol>
+  <symbol id="i-reply" viewBox="0 0 24 24"><path d="M9 7 4 12l5 5M4 12h10a6 6 0 0 1 6 6v1"/></symbol>
   <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13 2 4 14h7l-1 8 9-12h-7l1-8Z"/></symbol>
   <symbol id="i-scissors" viewBox="0 0 24 24"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M20 4 8.1 15.9M14.5 14.5 20 20M8.1 8.1 12 12"/></symbol>
   <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M2 12h3M19 12h3M4.9 19.1 7 17M17 7l2.1-2.1"/></symbol>
@@ -427,7 +434,7 @@ const BUILTIN = [
 ];
 const S = {st: null, prompts: null, chats: [], projects: [], skills: [], chat: null, busy: false, status: '', prog: null, abort: null,
   pending: [], preview: null, vp: 'desktop', ratio: '1:1', view: 'chat', proj: null, edit: null, think: new Set(), confirm: null, menu: null,
-  cutting: null, pendingCut: null, size: null, count: 1, strength: 'scene', upscaling: null, checking: null, pendingUp: null, storage: null, move: null, wasMoving: false};
+  cutting: null, pendingCut: null, reply: null, noReply: false, size: null, count: 1, strength: 'scene', upscaling: null, checking: null, pendingUp: null, storage: null, move: null, wasMoving: false};
 
 /* ---------- данные ---------- */
 const models = () => S.st?.ollama.models || [];
@@ -557,6 +564,16 @@ function placeholder() {
     : (narrow ? 'Задача, правка или скриншот…' : 'Напишите задачу или приложите скриншот…');
 }
 new ResizeObserver(() => S.chat && placeholder()).observe($('#dockIn'));
+/* к какой картинке относится следующее сообщение: выбранной кнопкой «Ответить» или последней в чате */
+const shown = m => (m.cut && m.view !== 'orig') ? m.cut : m.images[0];
+function replyTarget() {
+  if (!S.chat || !isImg() || S.pending.length) return null;
+  const ms = S.chat.messages, ok = i => ms[i] && ms[i].role === 'assistant' && ms[i].kind === 'image' && ms[i].images?.length;
+  if (S.reply != null) return ok(S.reply) ? S.reply : null;
+  if (S.noReply) return null;
+  for (let i = ms.length - 1; i >= 0; i--) if (ok(i)) return i;
+  return null;
+}
 function menuHtml() {
   const c = S.chat;
   if (S.menu === 'size') {
@@ -591,8 +608,10 @@ function renderComposer() {
   b.innerHTML = ico(S.busy ? 'stop' : 'send');
   b.title = S.busy ? 'Остановить' : 'Отправить';
   b.disabled = !S.busy && !$('#input').value.trim() && !S.pending.length;
-  $('#pending').hidden = !S.pending.length;
-  $('#pending').innerHTML = S.pending.map((n, i) => `<div><img src="/files/${n}"><button data-unpin="${i}">${ico('x')}</button></div>`).join('');
+  const rt = replyTarget(), rm = rt == null ? null : S.chat.messages[rt];
+  $('#pending').hidden = !S.pending.length && !rm;
+  $('#pending').innerHTML = S.pending.map((n, i) => `<div><img src="/files/${n}"><button data-unpin="${i}">${ico('x')}</button></div>`).join('')
+    + (rm ? `<div class="replychip"><img src="/files/${shown(rm)}"><span>${ico('reply')}${S.reply != null ? 'Правка этой картинки' : 'Правка последней картинки'}</span><button data-noreply title="Не править — нарисовать новую">${ico('x')}</button></div>` : '');
   $('#critique').disabled = S.busy;
 }
 
@@ -641,7 +660,9 @@ function imageBody(m, i, last) {
       : `<button data-act="check" data-m="${i}" title="Дизайнер сверит картинку с запросом">${ico('eye')}Проверить</button>`;
     html += `<img class="result ${cutShown ? 'cut' : ''}" src="/files/${n}" ${m.w ? `width="${m.w}" height="${m.h}"` : ''} data-zoom>`
       + `<div class="acts-row"><button data-act="savepng" data-name="${n}">${ico('save')}Сохранить PNG</button>${cutAct}${upAct}${chkAct}`
-      + `<button data-act="again" data-m="${i}">${ico('loop')}Ещё вариант</button></div>`;
+      + `<button data-act="again" data-m="${i}">${ico('loop')}Ещё вариант</button>`
+      + `<button data-act="reply" data-m="${i}" title="Следующее сообщение будет правкой этой картинки">${ico('reply')}Ответить</button></div>`;
+    if (m.editNeed && !S.st.images.models.find(x => x.id === 'klein')?.installed) html += `<div class="cutneed" data-editneed>${editNeedHtml()}</div>`;
     if (m.cutNeed && !m.cut) html += `<div class="cutneed" data-cutneed="${i}">${cutNeedHtml(i)}</div>`;
     if (m.upNeed && !m.big) html += `<div class="cutneed" data-upneed="${i}">${upNeedHtml(i)}</div>`;
     if (m.cutError) html += `<div class="err">${ico('warn')}<span>${esc(m.cutError)}</span></div>`;
@@ -662,6 +683,12 @@ function cutNeedHtml(i) {
   const t = taskFor('cutout'), run = t && t.state === 'running';
   return `<div class="notice calm">${ico('scissors')}<div>Чтобы убрать фон, один раз скачайте модель удаления фона (≈ ${size(S.st.cutout.size)}). Она работает на процессоре и видеопамять не занимает.`
     + (run ? '' : `<div class="acts"><button class="btn primary" data-cut-install="${i}">${ico('dl')}Скачать и убрать фон</button></div>`)
+    + taskHtml(t) + `</div></div>`;
+}
+function editNeedHtml() {
+  const km = S.st.images.models.find(x => x.id === 'klein'), t = taskFor('image:klein'), run = t && t.state === 'running';
+  return `<div class="notice calm">${ico('pen')}<div>Сейчас правка — это перерисовка по исправленному описанию, поэтому картинка получается другой. Чтобы менять именно эту картинку («убери стол», «добавь глянец»), один раз скачайте модель правки ${esc(km.title)} (≈ ${size(km.size)}).`
+    + (run ? '' : `<div class="acts"><button class="btn primary" data-task='{"kind":"image_model","id":"klein"}'>${ico('dl')}Скачать модель правки</button></div>`)
     + taskHtml(t) + `</div></div>`;
 }
 function upNeedHtml(i) {
@@ -972,6 +999,7 @@ async function refresh() {
     if (!S.menu) renderUnder();
     $('#notice').innerHTML = noticeHtml();
     document.querySelectorAll('[data-cutneed]').forEach(el => { el.innerHTML = cutNeedHtml(+el.dataset.cutneed); });
+    document.querySelectorAll('[data-editneed]').forEach(el => { el.innerHTML = editNeedHtml(); });
     document.querySelectorAll('[data-upneed]').forEach(el => { el.innerHTML = upNeedHtml(+el.dataset.upneed); });
     if (S.pendingUp && S.st.upscaler.installed && S.chat.id === S.pendingUp.chat && !S.busy) {
       const i = S.pendingUp.i; S.pendingUp = null; upscaleImage(i);
@@ -1000,7 +1028,7 @@ function renderChat() { renderSide(); renderUnder(); renderMsgs(); }
 function newChat(projectId = null) {
   const want = S.chat ? S.chat.model : S.st.settings.designer_model;
   S.chat = {id: uid(), title: '', model: pickModel(want), messages: [], project: projectId, skills: S.skills.filter(s => s.default).map(s => s.id)};
-  S.pending = []; S.think.clear(); S.menu = null; closePreview();
+  S.pending = []; S.reply = null; S.noReply = false; S.think.clear(); S.menu = null; closePreview();
   S.view = 'chat'; document.body.classList.remove('in-page');
   renderChat(); $('#input').focus();
 }
@@ -1010,7 +1038,7 @@ async function openChat(id) {
   if (c.error) return;
   c.model = pickModel(c.model); c.skills = c.skills || []; c.project = c.project || null;
   const li = [...c.messages].reverse().find(m => m.kind === 'image' && m.ratio); if (li) S.ratio = li.ratio;
-  S.chat = c; S.pending = []; S.think.clear(); S.menu = null; closePreview();
+  S.chat = c; S.pending = []; S.reply = null; S.noReply = false; S.think.clear(); S.menu = null; closePreview();
   S.view = 'chat'; document.body.classList.remove('in-page');
   renderChat();
   const a = [...c.messages].reverse().find(m => m.role === 'assistant' && m.kind !== 'image');
@@ -1064,23 +1092,22 @@ async function sendImage(text, opts = {}) {
   const c = S.chat;
   if (!c.title) c.title = text.slice(0, 48);
   const size = opts.size !== undefined ? opts.size : S.size;
-  let init = opts.init || null, strength = opts.strength || S.strength, prev = null;
-  if (!opts.prompt_en) {  // продолжение разговора: Дизайнер получает прошлый запрос и описание и правит их
-    const last = [...c.messages].reverse().find(m => m.role === 'assistant' && m.kind === 'image' && m.prompt && !m.error);
-    if (last) {
-      prev = {request: last.src || '', prompt: last.prompt};
-      if (!init && last.scene && last.init) { init = last.init; strength = 'scene'; }  // тот же предмет, новый фон
-    }
+  let init = opts.init || null, strength = opts.strength || S.strength, prev = null, edit = opts.edit || null;
+  if (!opts.prompt_en && opts.reply != null) {  // правка выбранной (или последней) картинки
+    const last = c.messages[opts.reply];
+    prev = {request: last.src || '', prompt: last.prompt || ''};
+    edit = shown(last);  // есть модель правки — меняется сама картинка; нет — перерисовка по исправленному описанию
+    if (last.scene && last.init) { init = last.init; strength = 'scene'; }  // запасной путь: тот же предмет, новый фон
   }
   const scene = !!init && strength === 'scene';
-  c.messages.push({role: 'user', content: text, kind: 'image', images: init ? [init] : []});
+  c.messages.push({role: 'user', content: text, kind: 'image', images: edit ? [edit] : init ? [init] : []});
   const a = {role: 'assistant', kind: 'image', images: [], prompt: opts.prompt_en || '', src: text, ratio: S.ratio, size, init, strength, scene};
   c.messages.push(a);
   begin('Готовлюсь…');
   try {
     const r = await api('/api/image', {method: 'POST', signal: S.abort.signal,
       body: JSON.stringify({prompt: text, ratio: S.ratio, model: S.st.settings.image_model, prompt_en: opts.prompt_en || null,
-        size, count: opts.count || S.count, init, strength, scene, prev})});
+        size, count: opts.count || S.count, init, strength, scene, prev, edit})});
     if (!r.ok) throw new Error((await r.json()).error || r.statusText);
     await readStream(r, p => {
       if (p.t === 'status') { S.status = p.d; S.prog = null; }
@@ -1090,6 +1117,8 @@ async function sendImage(text, opts = {}) {
         a.images = [p.name]; a.prompt = p.prompt; a.seed = p.seed; a.w = p.width; a.h = p.height;
         if (p.cut) { a.cut = p.cut; a.view = 'cut'; }
         if (p.soft) a.soft = true;
+        if (p.edited) { a.editOf = edit; a.scene = false; a.init = null; a.size = null; }
+        if (p.edit_need) a.editNeed = true;
         (p.names || []).slice(1).forEach((n, k) => c.messages.push({...a, images: [n], seed: p.seed + k + 1,
           ...(p.cuts ? {cut: p.cuts[k + 1], view: 'cut'} : {})}));
         if (p.cut_need) a.cutNeed = true;
@@ -1125,7 +1154,7 @@ function submit() {
   const inp = $('#input'), text = inp.value.trim(), imgs = S.pending;
   if (!text && !imgs.length) return;
   inp.value = ''; inp.style.height = ''; S.pending = [];
-  if (isImg()) { if (!text) { S.pending = imgs; renderComposer(); return toast('Опишите, что нарисовать по образцу'); } sendImage(text, {init: imgs[0]}); renderUnder(); }
+  if (isImg()) { if (!text) { S.pending = imgs; renderComposer(); return toast('Опишите, что нарисовать по образцу'); } const reply = imgs.length ? null : replyTarget(); S.reply = null; S.noReply = false; sendImage(text, {init: imgs[0], reply}); renderUnder(); }
   else sendChat(text || 'Разбери этот скриншот.', imgs);
 }
 
@@ -1196,7 +1225,7 @@ document.addEventListener('keydown', e => {
 });
 
 document.addEventListener('click', async e => {
-  const t = e.target.closest('[data-move-pick],[data-move-ollama],[data-move-go],[data-move-cancel],[data-go],[data-menu],[data-model],[data-image-model],[data-cut-install],[data-up-install],[data-size],[data-count],[data-strength],[data-set-project],[data-toggle-skill],[data-chat],[data-del],[data-act],[data-zoom],[data-unpin],[data-ratio],[data-vp],[data-setting],[data-task],[data-pull],[data-cancel],[data-url],[data-folder],[data-main-model],[data-main-image],[data-ollama-del],[data-ollama-start],[data-install-images],[data-new-project],[data-open-project],[data-save-project],[data-del-project],[data-new-in],[data-new-skill],[data-edit],[data-save-skill],[data-reset-skill],[data-del-skill],[data-skill-default],.zoom,#send,#attach');
+  const t = e.target.closest('[data-move-pick],[data-move-ollama],[data-move-go],[data-move-cancel],[data-go],[data-menu],[data-model],[data-image-model],[data-cut-install],[data-up-install],[data-noreply],[data-size],[data-count],[data-strength],[data-set-project],[data-toggle-skill],[data-chat],[data-del],[data-act],[data-zoom],[data-unpin],[data-ratio],[data-vp],[data-setting],[data-task],[data-pull],[data-cancel],[data-url],[data-folder],[data-main-model],[data-main-image],[data-ollama-del],[data-ollama-start],[data-install-images],[data-new-project],[data-open-project],[data-save-project],[data-del-project],[data-new-in],[data-new-skill],[data-edit],[data-save-skill],[data-reset-skill],[data-del-skill],[data-skill-default],.zoom,#send,#attach');
   if (S.menu && !e.target.closest('.menu') && !(t && t.dataset.menu)) { S.menu = null; renderUnder(); }
   if (!t) return;
   const d = t.dataset;
@@ -1250,11 +1279,14 @@ document.addEventListener('click', async e => {
   if (d.act === 'savehtml') return saveHtml();
   if (d.act === 'again' || d.act === 'fix') {
     if (S.busy) return; const m = S.chat.messages[d.m]; S.ratio = m.ratio || S.ratio; S.size = m.size || null; renderUnder();
-    return sendImage(m.src || '', {prompt_en: d.act === 'fix' ? m.check.prompt : m.prompt, size: m.size || null, init: m.init, strength: m.strength, count: 1});
+    return sendImage(m.src || '', {prompt_en: d.act === 'fix' ? m.check.prompt : m.prompt, size: m.size || null, init: m.init, strength: m.strength, count: 1,
+      edit: d.act === 'again' ? m.editOf : null});
   }
+  if (d.act === 'reply') { S.reply = +d.m; S.noReply = false; S.pending = []; renderComposer(); renderUnder(); return $('#input').focus(); }
   if (d.act === 'upscale') return S.busy || S.upscaling ? null : upscaleImage(+d.m);
   if (d.act === 'check') return S.busy || S.checking ? null : checkImage(+d.m);
   if (d.zoom !== undefined) { const z = document.createElement('div'); z.className = 'zoom'; z.innerHTML = `<img src="${t.src}">`; document.body.append(z); return; }
+  if (d.noreply !== undefined) { S.reply = null; S.noReply = true; return renderComposer(); }
   if (d.unpin) { S.pending.splice(+d.unpin, 1); renderComposer(); return renderUnder(); }
   if (d.ratio) { S.ratio = d.ratio; S.size = null; S.menu = null; return renderUnder(); }
   if (d.size) { S.size = d.size.split('x').map(Number); S.menu = null; return renderUnder(); }

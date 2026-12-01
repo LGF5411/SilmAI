@@ -527,21 +527,28 @@ FOLLOW_UP = """
 The user is continuing work on an earlier picture. You get the previous request, the previous prompt and a new message.
 If the new message corrects or refines the earlier picture (moves, removes, replaces or adds something, changes colour, light, background or style), write the FULL updated prompt for the whole picture with that correction applied, keeping everything else.
 If the new message clearly asks for a different, unrelated picture, ignore the previous one."""
+EDIT = """You turn a request to change an existing picture into one instruction for an image editing model.
+Write in English only: short imperative sentences that say exactly what to change — remove, add, replace, move, recolour, change the light or the background. At most 50 words.
+Be literal and keep every concrete detail of the request. Then add what must stay the same, for example: "Keep the phone, its shape, colour and position unchanged."
+You may get the previous request and the description of the picture as context: use them only to understand what is in the picture.
+Answer with the instruction only: no quotes, no explanations, no line breaks."""
 SCENE = """
 
 IMPORTANT — the main object comes from the user's own photo and will be pasted, unchanged, in the centre of the picture afterwards.
 Describe ONLY the scene behind and around it: place, landscape, sky, light, colours, mood, style. Never mention the object itself or any similar object (no phone, product, device, bottle or box), no people holding things, no frames or screens. Ask for calm, uncluttered space in the centre of the frame and a clear horizon or depth behind it."""
 
 
-def translate(text, cfg, prev=None, scene=False):
+def translate(text, cfg, prev=None, scene=False, edit=False):
     """Описание для модели картинок через Дизайнера (перевод, правка прошлой картинки, фон для предмета в сцене)."""
     names = [m["name"] for m in ollama.models()]
     model = cfg["designer_model"] if cfg["designer_model"] in names else (names[0] if names else None)
     if not model:
         raise RuntimeError("нет языковой модели")
     info = model_info(model)
-    system = settings.prompt("image") + (FOLLOW_UP if prev else "") + (SCENE if scene else "")
-    if prev:
+    system = EDIT if edit else settings.prompt("image") + (FOLLOW_UP if prev else "") + (SCENE if scene else "")
+    if prev and edit:
+        text = f"The picture shows: {prev.get('prompt') or prev.get('request') or '—'}\nRequest: {text}"
+    elif prev:
         text = (f"Previous request: {prev.get('request') or '—'}\nPrevious prompt: {prev.get('prompt') or '—'}\n"
                 f"New message: {text}")
     msgs = [{"role": "system", "content": system}, {"role": "user", "content": text}]
@@ -584,6 +591,21 @@ def api_image():
     strength = body.get("strength") or "mid"
     scene = bool(body.get("scene")) and init is not None  # предмет с образца остаётся как есть, рисуется только фон
     prev = body.get("prev") if isinstance(body.get("prev"), dict) and (body["prev"].get("prompt") or body["prev"].get("request")) else None
+    edit = None  # правка готовой картинки по словам (нужна модель правки)
+    edit_need = False
+    if body.get("edit"):
+        try:
+            edit = paths.FILES / safe(body["edit"])
+            edit = edit if edit.exists() else None
+        except ValueError:
+            edit = None
+        if edit is not None and not images.model_ready(images.EDITOR):
+            edit, edit_need = None, True  # модели правки нет — перерисовываем по исправленному описанию
+    if edit is not None:
+        from PIL import Image as _Image
+        with _Image.open(edit) as _im:
+            target = _im.size
+        mid, scene, init, want_cut, count = images.EDITOR, False, None, False, 1
     if scene:
         want_cut = False
     IMAGE_CANCEL.clear()
@@ -601,6 +623,14 @@ def api_image():
         final = prompt
         if body.get("prompt_en"):
             final = body["prompt_en"]
+        elif edit is not None:
+            yield line(t="status", d="Дизайнер формулирует правку…")
+            try:
+                if not ollama.ensure_running():
+                    raise RuntimeError("Ollama не запущена")
+                final = translate(prompt, cfg, prev, edit=True)
+            except Exception as e:  # noqa: BLE001
+                log.warning("Правка не переведена: %s", e)
         elif scene or prev or (cfg["translate"] and CYRILLIC.search(prompt)):
             yield line(t="status", d="Дизайнер уточняет, что менять…" if prev else "Дизайнер пишет описание фона…" if scene
                        else "Перевожу описание через Дизайнера…")
@@ -642,7 +672,8 @@ def api_image():
                 try:
                     info = images.generate(mid, final, ratio, paths.FILES / name, events.put, IMAGE_CANCEL, seed,
                                            size=images.gen_size(*target) if target else None, count=count,
-                                           init=None if scene else init, strength=strength)
+                                           init=None if scene else init, strength=strength,
+                                           refs=[edit] if edit is not None else ())
                     if target:
                         big = target[0] > info["width"] or target[1] > info["height"]
                         for i, fn in enumerate(info["files"]):
@@ -662,6 +693,10 @@ def api_image():
                         for fn in info["files"]:
                             cutout.place(obj, paths.FILES / fn, paths.FILES / fn)
                         info["scene"] = True
+                    if edit is not None:
+                        info["edited"] = True
+                    elif edit_need:
+                        info["edit_need"] = True
                     result["info"] = info
                 except tasks.Cancelled:
                     result["cancelled"] = True

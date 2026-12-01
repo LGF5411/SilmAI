@@ -285,6 +285,32 @@ with sync_playwright() as p:
     last = [e for e in jget("http://127.0.0.1:18434/log") if e.get("stream") is False][-1]
     ok("уточнение: прошлый запрос и описание ушли Дизайнеру, предмет тот же",
        "continuing work on an earlier picture" in last["system"] and pg.evaluate("(ms => ms[ms.length - 1].scene && ms[ms.length - 1].init === ms[ms.length - 3].init)(S.chat.messages)"))
+    ok("без модели правки — честная подсказка", pg.locator("[data-editneed]").count() >= 1)
+    time.sleep(0.3)
+    pg.screenshot(path=f"{OUT}/18f-edit-need.png")
+
+    # --- «Ответить»: модель правки меняет саму картинку
+    pg.click("[data-editneed] >> nth=-1 >> [data-task]")
+    pg.wait_for_function("S.st.images.models.some(m => m.id === 'klein' && m.installed)", timeout=60000)
+    src_name = pg.get_attribute(".msg.ai >> nth=-2 >> img.result", "src").split("/")[-1]
+    pg.click(".msg.ai >> nth=-2 >> [data-act=reply]")
+    ok("метка «Правка этой картинки» над полем", "Правка этой картинки" in pg.inner_text("#pending"))
+    time.sleep(0.2)
+    pg.screenshot(path=f"{OUT}/18g-reply-chip.png")
+    n_ai = pg.locator(".msg.ai").count()
+    pg.fill("#input", "добавь глянца телефону")
+    pg.keyboard.press("Enter")
+    pg.wait_for_function(f"document.querySelectorAll('.msg.ai').length > {n_ai} && !S.busy", timeout=90000)
+    args = json.loads(open("/tmp/fake-sd-args.log", encoding="utf-8").read().splitlines()[-1])
+    last = [e for e in jget("http://127.0.0.1:18434/log") if e.get("stream") is False][-1]
+    out_name = pg.get_attribute(".msg.ai >> nth=-1 >> img.result", "src").split("/")[-1]
+    with _I.open(f"{HOME}/files/{out_name}") as im:
+        ok("правка: модель klein получила именно выбранную картинку, 4 шага, размер сохранён",
+           "-r" in args and args[args.index("-r") + 1].endswith(src_name) and "klein" in args[args.index("--diffusion-model") + 1]
+           and args[args.index("--steps") + 1] == "4" and im.size == (1600, 600), f"{im.size} {args[:12]}")
+    ok("Дизайнер пишет инструкцию правки", "image editing model" in last["system"])
+    pg.click("[data-noreply]")
+    ok("крестик у метки — следующая картинка новая", pg.locator(".replychip").count() == 0)
     pg.click("[data-menu=size]")
     pg.click("[data-ratio='3:2']")
 
@@ -298,6 +324,7 @@ with sync_playwright() as p:
     pg.wait_for_function("S.st.images.models.some(m => m.id === 'zimage' && m.installed)", timeout=60000)
     ok("Z-Image Turbo скачана (три файла)", all(os.path.exists(f"{HOME}/models/image/zimage/{f}") for f in
                                                  ("z_image_turbo-Q8_0.gguf", "Qwen3-4B-Instruct-2507-Q6_K.gguf", "ae.safetensors")))
+    pg.evaluate("document.querySelector('[data-noreply]')?.click()")
     n_ai = pg.locator(".msg.ai").count()
     pg.fill("#input", "Керамическая чашка кофе в мягком утреннем свете")
     pg.keyboard.press("Enter")
@@ -341,6 +368,7 @@ with sync_playwright() as p:
     pg.click(".chat-row >> nth=0")
     pg.click("[data-menu=model]")
     pg.click("[data-image-model='sdxl']")
+    pg.evaluate("document.querySelector('[data-noreply]')?.click()")
     pg.fill("#input", "Чашка без фона")
     pg.keyboard.press("Enter")
     pg.wait_for_function("!document.querySelector('#msgs .gen') && document.querySelectorAll('img.result.cut').length >= 2", timeout=60000)

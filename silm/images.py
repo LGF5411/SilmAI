@@ -72,7 +72,24 @@ CATALOG = {
         "steps": 8, "cfg": 1.0, "sampler": None, "scheduler": None, "negative": False,
         "facts": [{"icon": "bolt", "text": "8 шагов"}, {"icon": "doc", "text": "Apache 2.0"}],
     },
+    # FLUX.2 klein 4B (Black Forest Labs, Apache 2.0) — правит готовую картинку по словам: `-r картинка -p "что изменить"`.
+    # Файлы и ключи — по docs/models/flux2.md закреплённой версии движка.
+    "klein": {
+        "title": "FLUX.2 klein 4B",
+        "note": "Правит готовую картинку по словам: «убери стол», «добавь глянец», «сделай фон зимним». Нужна для правок в чате",
+        "size": 7_950_000_000,
+        "files": [
+            ("flux-2-klein-4b-Q8_0.gguf", HF + "leejet/FLUX.2-klein-4B-GGUF/resolve/main/flux-2-klein-4b-Q8_0.gguf"),
+            ("Qwen3-4B-Q6_K.gguf", HF + "unsloth/Qwen3-4B-GGUF/resolve/main/Qwen3-4B-Q6_K.gguf"),
+            ("flux2-vae.safetensors", HF + "Comfy-Org/flux2-klein-4B/resolve/main/split_files/vae/flux2-vae.safetensors"),
+        ],
+        "args": ["--diffusion-model", "{flux-2-klein-4b-Q8_0.gguf}", "--llm", "{Qwen3-4B-Q6_K.gguf}",
+                 "--vae", "{flux2-vae.safetensors}", "--offload-to-cpu"],
+        "steps": 4, "cfg": 1.0, "sampler": "euler", "scheduler": None, "negative": False,
+        "facts": [{"icon": "pen", "text": "правка по словам"}, {"icon": "bolt", "text": "4 шага"}, {"icon": "doc", "text": "Apache 2.0"}],
+    },
 }
+EDITOR = "klein"
 CUSTOM_DEFAULTS = {"steps": 28, "cfg": 6.0, "sampler": "dpm++2m", "scheduler": "karras"}
 RATIOS = {"1:1": (1024, 1024), "3:2": (1216, 832), "2:3": (832, 1216), "16:9": (1344, 768), "9:16": (768, 1344)}
 UPSCALER = {
@@ -305,7 +322,7 @@ def upscale(src, dst, timeout=600):
 
 
 def generate(mid, prompt, ratio, out, on_event, cancel, seed=None, negative=NEGATIVE, size=None, count=1,
-             init=None, strength="mid"):
+             init=None, strength="mid", refs=()):
     exe = paths.ENGINE / EXE_NAME
     if not exe.exists():
         raise RuntimeError("Движок картинок не установлен — откройте настройки")
@@ -317,6 +334,8 @@ def generate(mid, prompt, ratio, out, on_event, cancel, seed=None, negative=NEGA
         init_tmp = paths.TMP / f"init-{uuid.uuid4().hex[:8]}.png"
         fit_exact(init, init_tmp, w, h)
         args = [*args, "-i", str(init_tmp), "--strength", str(STRENGTH.get(strength, 0.65))]
+    for r in refs:  # картинка, которую правим (модели правки: FLUX.2 klein)
+        args = [*args, "-r", str(r)]
     if count > 1:
         args = [*args, "-b", str(count)]
     seed = random.randint(1, 2**31 - 1) if seed is None else int(seed)

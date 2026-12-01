@@ -40,7 +40,10 @@ for i in range(1, steps + 1):
 print("[INFO ] decoding 1 latents", flush=True)
 from PIL import Image, ImageDraw  # noqa: E402
 
-if "plain" in prompt and "background" in prompt:  # просьба «без фона»: предмет на ровном светлом фоне
+if arg("-r"):  # правка картинки: та же картинка с отметкой
+    im = Image.open(arg("-r")).convert("RGB").resize((w, h))
+    ImageDraw.Draw(im).rectangle([8, 8, 60, 60], fill=(255, 255, 255))
+elif "plain" in prompt and "background" in prompt:  # просьба «без фона»: предмет на ровном светлом фоне
     im = Image.new("RGB", (w, h), (226, 226, 224))
     d = ImageDraw.Draw(im)
     d.polygon([(w // 2, h // 8), (w // 4, h * 3 // 4), (w * 3 // 4, h * 3 // 4)], fill=(34, 92, 52))
