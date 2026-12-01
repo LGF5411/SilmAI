@@ -58,8 +58,8 @@ CATALOG = {
     # Z-Image Turbo (Tongyi Lab, Apache 2.0): файлы и ключи — по docs/models/z_image.md закреплённой версии движка.
     # Веса в оперативной памяти (--offload-to-cpu), на видеокарту — по очереди: так 12 ГБ хватает с запасом.
     "zimage": {
-        "title": "Z-Image Turbo",
-        "note": "Фотореализм — быстрее и реалистичнее SDXL. Модель Tongyi Lab (Alibaba)",
+        "title": "SilmAI Turbo",
+        "note": "Фотореализм — быстрее и реалистичнее SDXL. На базе Z-Image Turbo (Tongyi Lab, Alibaba)",
         "size": 10_225_000_000,
         "files": [
             ("z_image_turbo-Q8_0.gguf", HF + "leejet/Z-Image-Turbo-GGUF/resolve/main/z_image_turbo-Q8_0.gguf"),
@@ -75,8 +75,8 @@ CATALOG = {
     # FLUX.2 klein 4B (Black Forest Labs, Apache 2.0) — правит готовую картинку по словам: `-r картинка -p "что изменить"`.
     # Файлы и ключи — по docs/models/flux2.md закреплённой версии движка.
     "klein": {
-        "title": "FLUX.2 klein 4B",
-        "note": "Правит готовую картинку по словам: «убери стол», «добавь глянец», «сделай фон зимним». Нужна для правок в чате",
+        "title": "SilmAI Editor",
+        "note": "Правит готовую картинку по словам: «убери стол», «добавь глянец», «сделай фон зимним». На базе FLUX.2 klein 4B (Black Forest Labs)",
         "size": 7_950_000_000,
         "files": [
             ("flux-2-klein-4b-Q8_0.gguf", HF + "leejet/FLUX.2-klein-4B-GGUF/resolve/main/flux-2-klein-4b-Q8_0.gguf"),
