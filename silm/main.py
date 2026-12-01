@@ -35,7 +35,7 @@ def cleanup():
     t = threading.Thread(target=stop, daemon=True, name="ollama-stop")
     t.start()
     t.join(6)
-    log.info("Silm закрыта")
+    log.info("SilmAI закрыта")
 
 
 def main(argv=None):

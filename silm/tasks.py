@@ -9,7 +9,7 @@ import requests
 from . import __version__
 
 log = logging.getLogger("silm.tasks")
-UA = {"User-Agent": f"Silm/{__version__}"}
+UA = {"User-Agent": f"SilmAI/{__version__}"}
 
 
 class Cancelled(Exception):
@@ -57,6 +57,9 @@ def start(kind, key, title, fn):
         for t in _tasks.values():
             if t.key == key and t.state == "running":
                 return t
+        # старая остановленная или упавшая задача с тем же ключом больше не нужна: показываем новую
+        for tid in [t.id for t in _tasks.values() if t.key == key]:
+            _tasks.pop(tid, None)
         task = Task(kind, key, title)
         _tasks[task.id] = task
 

@@ -82,6 +82,11 @@ def files(name):
     return send_from_directory(paths.FILES, safe(name))
 
 
+@app.get("/static/<path:p>")
+def static_files(p):
+    return send_from_directory(paths.resource("static"), p, max_age=86400)
+
+
 @app.post("/api/ping")
 def ping():
     LAST_PING[0] = time.time()
@@ -267,12 +272,127 @@ def api_render():
 
 # ---------- Дизайнер ----------
 
-def build_messages(history):
+# ---------- проекты и навыки ----------
+
+def _read_dir(d):
+    items = []
+    for f in d.glob("*.json"):
+        try:
+            items.append(json.loads(f.read_text("utf-8")))
+        except (OSError, ValueError):
+            continue
+    return items
+
+
+def _write(d, obj):
+    path = d / f"{safe(obj['id'])}.json"
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(obj, ensure_ascii=False, indent=1), "utf-8")
+    tmp.replace(path)
+    return obj
+
+
+def _load(d, oid):
+    if not oid:
+        return None
+    try:
+        return json.loads((d / f"{safe(oid)}.json").read_text("utf-8"))
+    except (OSError, ValueError):
+        return None
+
+
+def system_prompt(project_id=None, skill_ids=None):
+    """Правила Дизайнера + правила проекта + навыки, включённые в этом чате."""
+    text = settings.prompt("designer")
+    p = _load(paths.PROJECTS, project_id)
+    if p and (p.get("brief") or "").strip():
+        text += f"\n\nПРОЕКТ «{p['name']}»\nПравила проекта — они важнее общих, если противоречат:\n{p['brief'].strip()}"
+    for sid in skill_ids or []:
+        s = _load(paths.SKILLS, sid)
+        if s and (s.get("text") or "").strip():
+            text += f"\n\nНАВЫК «{s['name']}»\n{s['text'].strip()}"
+    return text
+
+
+def _new(kind, body):
+    now = time.time()
+    if kind == "project":
+        return {"id": uuid.uuid4().hex[:10], "name": (body.get("name") or "Новый проект").strip()[:80],
+                "brief": body.get("brief") or "", "created": now, "updated": now}
+    return {"id": uuid.uuid4().hex[:10], "name": (body.get("name") or "Новый навык").strip()[:80],
+            "text": body.get("text") or "", "default": bool(body.get("default")), "created": now, "updated": now}
+
+
+@app.get("/api/projects")
+def projects_list():
+    return jsonify(sorted(_read_dir(paths.PROJECTS), key=lambda p: -p.get("updated", 0)))
+
+
+@app.post("/api/projects")
+def project_create():
+    return jsonify(_write(paths.PROJECTS, _new("project", request.json or {})))
+
+
+@app.route("/api/projects/<pid>", methods=["PUT", "DELETE"])
+def project_item(pid):
+    p = _load(paths.PROJECTS, pid)
+    if not p:
+        return jsonify(error="Проект не найден"), 404
+    if request.method == "DELETE":
+        (paths.PROJECTS / f"{safe(pid)}.json").unlink(missing_ok=True)
+        for f in paths.CHATS.glob("*.json"):  # чаты остаются, только без проекта
+            try:
+                c = json.loads(f.read_text("utf-8"))
+                if c.get("project") == pid:
+                    c["project"] = None
+                    f.write_text(json.dumps(c, ensure_ascii=False), "utf-8")
+            except (OSError, ValueError):
+                continue
+        return jsonify(ok=True)
+    body = request.json or {}
+    if "name" in body:
+        p["name"] = (body["name"] or "Без названия").strip()[:80] or "Без названия"
+    if "brief" in body:
+        p["brief"] = body["brief"] or ""
+    p["updated"] = time.time()
+    return jsonify(_write(paths.PROJECTS, p))
+
+
+@app.get("/api/skills")
+def skills_list():
+    return jsonify(sorted(_read_dir(paths.SKILLS), key=lambda s: s.get("created", 0)))
+
+
+@app.post("/api/skills")
+def skill_create():
+    return jsonify(_write(paths.SKILLS, _new("skill", request.json or {})))
+
+
+@app.route("/api/skills/<sid>", methods=["PUT", "DELETE"])
+def skill_item(sid):
+    s = _load(paths.SKILLS, sid)
+    if not s:
+        return jsonify(error="Навык не найден"), 404
+    if request.method == "DELETE":
+        (paths.SKILLS / f"{safe(sid)}.json").unlink(missing_ok=True)
+        return jsonify(ok=True)
+    body = request.json or {}
+    for k in ("name", "text"):
+        if k in body:
+            s[k] = (body[k] or "").strip()[:80] if k == "name" else (body[k] or "")
+    if "default" in body:
+        s["default"] = bool(body["default"])
+    s["name"] = s["name"] or "Без названия"
+    s["updated"] = time.time()
+    return jsonify(_write(paths.SKILLS, s))
+
+
+def build_messages(history, project_id=None, skill_ids=None):
     """История для модели: старый HTML и старые скриншоты убираем, чтобы не переполнять память."""
     msgs = [m for m in history if m.get("kind") != "image" and (m.get("content") or m.get("images"))]
     last_ai = max((i for i, m in enumerate(msgs) if m["role"] == "assistant"), default=-1)
     with_images = [i for i, m in enumerate(msgs) if m.get("images")][-2:]
-    out = [{"role": "system", "content": settings.prompt("designer")}]
+    out = [{"role": "system", "content": system_prompt(project_id, skill_ids)}]
     for i, m in enumerate(msgs):
         text = m.get("content", "")
         if m["role"] == "assistant" and i != last_ai:
@@ -293,7 +413,7 @@ def chat():
     body = request.json or {}
     model = body.get("model", "")
     try:
-        messages = build_messages(body.get("messages", []))
+        messages = build_messages(body.get("messages", []), body.get("project"), body.get("skills"))
     except (OSError, ValueError) as e:
         return jsonify(error=f"Не удалось прочитать вложение: {e}"), 400
     cfg = settings.load()
@@ -467,7 +587,8 @@ def dataset_add():
         user["images"] = imgs
     rec = {"id": uuid.uuid4().hex[:10], "created": time.strftime("%Y-%m-%dT%H:%M:%S"), "model": body.get("model"),
            "edited": bool(body.get("edited")),
-           "messages": [{"role": "system", "content": settings.prompt("designer")}, user,
+           "project": body.get("project"), "skills": body.get("skills") or [],
+           "messages": [{"role": "system", "content": system_prompt(body.get("project"), body.get("skills"))}, user,
                         {"role": "assistant", "content": answer}]}
     with open(paths.DATASET / "designer.jsonl", "a", encoding="utf-8") as f:
         f.write(json.dumps(rec, ensure_ascii=False) + "\n")
@@ -482,7 +603,8 @@ def chats_list():
     for f in paths.CHATS.glob("*.json"):
         try:
             c = json.loads(f.read_text("utf-8"))
-            items.append({"id": c["id"], "title": c.get("title") or "Новый чат", "updated": c.get("updated", 0)})
+            items.append({"id": c["id"], "title": c.get("title") or "Новый чат", "updated": c.get("updated", 0),
+                          "project": c.get("project")})
         except (ValueError, KeyError, OSError):
             continue
     return jsonify(sorted(items, key=lambda c: -c["updated"]))

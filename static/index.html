@@ -3,276 +3,316 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Silm</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%233d6b5f' stroke-width='2'%3E%3Cpath d='M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z'/%3E%3Ccircle cx='12' cy='12' r='3'/%3E%3C/svg%3E">
+<title>SilmAI</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%230d1b24' stroke-width='2'%3E%3Cpath d='M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z'/%3E%3Ccircle cx='12' cy='12' r='3'/%3E%3C/svg%3E">
 <style>
+@font-face{font-family:Onest;font-style:normal;font-display:swap;font-weight:100 900;src:url(/static/fonts/onest-cyrillic-wght-normal.woff2) format('woff2-variations');
+  unicode-range:U+0301,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2116}
+@font-face{font-family:Onest;font-style:normal;font-display:swap;font-weight:100 900;src:url(/static/fonts/onest-latin-wght-normal.woff2) format('woff2-variations');
+  unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+@font-face{font-family:"Silm Mark";font-style:normal;font-display:swap;font-weight:100 900;src:url(/static/fonts/google-sans-flex-latin-wght-normal.woff2) format('woff2-variations')}
 :root{
-  --bg:#f6f4ef; --side:#efece4; --ink:#24221e; --muted:#7d776c; --line:#e1dcd1;
-  --tint:#eae6db; --accent:#3d6b5f; --accent-soft:#dfe9e4; --warn:#9a4a2f; --warn-soft:#f4e7df; --white:#fffdf9;
+  --ink:#0d1b24; --ink2:#2b3a43; --muted:#5b6b74; --faint:#8f9ca3; --line:rgba(13,27,36,.11); --line2:rgba(13,27,36,.065);
+  --glass:rgba(255,255,255,.58); --glass2:rgba(255,255,255,.84); --ok:#0b8a7c; --warn:#c2410c;
+  --grad:linear-gradient(90deg,#38bdf8,#5eead4 36%,#f5d63d 66%,#f472b6);
+  --grad-ink:linear-gradient(90deg,#0ea5e9,#14b8a6 38%,#f59e0b 66%,#ec4899);
+  --ease:cubic-bezier(.2,.8,.2,1);
 }
 *{box-sizing:border-box}
+html{background:#f5fbfd}
 html,body{height:100%;margin:0}
-body{font:14.5px/1.6 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;color:var(--ink);background:var(--bg);
-  display:grid;grid-template-columns:236px minmax(0,1fr);overflow:hidden}
-body.has-preview{grid-template-columns:236px minmax(420px,.8fr) minmax(0,1.2fr)}
-body.in-settings{grid-template-columns:236px minmax(0,1fr)}
-body.in-settings .main,body.in-settings .preview{display:none!important}
+body{font:14.5px/1.6 Onest,"Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;color:var(--ink);isolation:isolate;
+  display:grid;grid-template-columns:232px minmax(0,1fr);overflow:hidden;-webkit-font-smoothing:antialiased}
+body.has-preview{grid-template-columns:232px minmax(440px,.85fr) minmax(0,1.15fr)}
+body.in-page .main,body.in-page .preview{display:none!important}
 button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
 button:disabled{cursor:default}
 input,textarea{font:inherit;color:inherit}
 svg{width:16px;height:16px;flex:none;stroke:currentColor;fill:none;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
-::selection{background:var(--accent-soft)}
+::selection{background:rgba(94,234,212,.45)}
 *::-webkit-scrollbar{width:10px;height:10px}
-*::-webkit-scrollbar-thumb{background:#d6d0c3;border:3px solid transparent;background-clip:content-box;border-radius:6px}
-.muted{color:var(--muted)}
+*::-webkit-scrollbar-thumb{background:rgba(13,27,36,.16);border:3px solid transparent;background-clip:content-box;border-radius:6px}
 [hidden]{display:none!important}
+.muted{color:var(--muted)}
 
-/* кнопки */
-.btn{display:inline-flex;align-items:center;gap:7px;padding:6px 11px;border:1px solid var(--line);border-radius:6px;
-  background:var(--white);font-size:13px;white-space:nowrap;line-height:1.4}
-.btn:hover{border-color:#cfc8b9}
-.btn.primary{background:var(--ink);border-color:var(--ink);color:#fff}
-.btn.primary:hover{background:#3a3731}
-.btn.quiet{border-color:transparent;background:none;color:var(--muted);padding:6px 8px}
-.btn.quiet:hover{color:var(--ink);background:var(--tint)}
-.btn.danger{color:var(--warn)}
-.btn:disabled{opacity:.5}
+/* фон: четыре мягких пятна медленно дрейфуют; в работе их приглушает вуаль */
+.bg{position:fixed;inset:0;z-index:-2;overflow:hidden;background:#f5fbfd}
+.bg i{position:absolute;width:78vmax;height:78vmax;border-radius:50%;will-change:transform;
+  background:radial-gradient(closest-side,var(--c) 0%,color-mix(in srgb,var(--c) 55%,transparent) 45%,transparent 100%)}
+.bg .b1{--c:#97e4ff;left:-26vmax;top:-30vmax;animation:d1 34s ease-in-out infinite alternate}
+.bg .b2{--c:#fbff9c;right:-24vmax;top:-34vmax;animation:d2 41s ease-in-out infinite alternate}
+.bg .b3{--c:#5ff7df;left:-22vmax;bottom:-36vmax;animation:d3 47s ease-in-out infinite alternate}
+.bg .b4{--c:#ff9ce9;right:-26vmax;bottom:-32vmax;animation:d4 38s ease-in-out infinite alternate}
+@keyframes d1{to{transform:translate(9vmax,6vmax) scale(1.08)}}
+@keyframes d2{to{transform:translate(-8vmax,7vmax) scale(.94)}}
+@keyframes d3{to{transform:translate(7vmax,-6vmax) scale(1.06)}}
+@keyframes d4{to{transform:translate(-9vmax,-5vmax) scale(1.1)}}
+.veil{position:fixed;inset:0;z-index:-1;background:rgba(248,251,252,0);transition:background .9s var(--ease)}
+body.talk .veil,body.in-page .veil{background:rgba(248,251,252,.74)}
+@media (prefers-reduced-motion:reduce){.bg i{animation:none}}
 
-/* боковая панель */
-.side{background:var(--side);display:flex;flex-direction:column;min-height:0;padding:18px 10px 12px}
-.brand{display:flex;align-items:center;gap:9px;padding:0 10px 16px;font-weight:600;letter-spacing:.01em}
-.brand svg{color:var(--accent);width:18px;height:18px}
-.brand small{font-weight:400;color:var(--muted);font-size:12px}
-.new{display:flex;align-items:center;gap:9px;padding:8px 10px;border-radius:6px;width:100%;text-align:left}
-.new:hover,.chat-row:hover,.foot-btn:hover{background:rgba(36,34,30,.05)}
-.side h6{margin:20px 10px 6px;font-size:11.5px;font-weight:500;color:var(--muted);letter-spacing:.06em;text-transform:uppercase}
-.chats{flex:1;overflow:auto;min-height:0}
-.chat-row{display:flex;align-items:center;gap:6px;padding:7px 10px;border-radius:6px;cursor:pointer;border-left:2px solid transparent}
-.chat-row.on{background:rgba(36,34,30,.07);border-left-color:var(--accent)}
+/* знак: Silm + AI разным начертанием, чтобы l и I не слились */
+.mark{font-family:"Silm Mark",Onest,sans-serif;font-weight:420;letter-spacing:-.015em;display:inline-flex;align-items:baseline;gap:.12em;line-height:1}
+.mark b{font-weight:560;background:var(--grad-ink);-webkit-background-clip:text;background-clip:text;color:transparent}
+
+/* боковая панель — текст прямо на фоне, как в макете */
+.side{display:flex;flex-direction:column;min-height:0;padding:28px 12px 20px 20px}
+.side>.mark{font-size:24px;margin:0 0 30px}
+.nav{display:grid;gap:2px;margin-left:-8px}
+.nav button,.chat-row{display:flex;align-items:center;gap:10px;padding:6px 8px;border-radius:9px;text-align:left;width:100%}
+.nav button:hover,.chat-row:hover{background:rgba(255,255,255,.42)}
+.nav button.on,.chat-row.on{background:rgba(255,255,255,.66)}
+.nav svg{color:var(--ink2)}
+.nav .need{margin-left:auto;color:var(--warn);display:flex}
+.nav .need svg{width:14px;height:14px;color:var(--warn)}
+.nav .pct{margin-left:auto;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+.side h6{margin:28px 0 6px;font-size:13px;font-weight:500;color:var(--ink2)}
+.chats{flex:1;overflow:auto;min-height:0;margin-left:-8px;padding-right:2px}
+.chat-row{font-size:13px;color:var(--ink2);cursor:pointer;padding:5px 8px}
 .chat-row span{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chat-row .fold{width:13px;height:13px;color:var(--muted)}
 .chat-row button{opacity:0;color:var(--muted);display:flex}
 .chat-row:hover button,.chat-row.on button{opacity:1}
 .chat-row button:hover{color:var(--warn)}
-.foot{border-top:1px solid var(--line);margin:10px 0 0;padding-top:8px;display:grid;gap:1px}
-.foot-btn{display:flex;align-items:center;gap:9px;padding:6px 10px;border-radius:6px;text-align:left;font-size:12.5px;color:var(--muted);width:100%}
-.foot-btn span{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.foot-btn.ok svg{color:var(--accent)} .foot-btn.off svg{color:var(--warn)}
-.foot-btn.on{background:rgba(36,34,30,.07);color:var(--ink)}
-.foot-btn .pct{flex:none;font-variant-numeric:tabular-nums}
+.chat-row button svg{width:14px;height:14px}
+.legal{margin-top:14px;font-size:12px;line-height:1.5;color:var(--ink2)}
+.legal small{display:block;font-size:10.5px;color:var(--muted);margin-top:2px}
 
 /* центр */
-.main{display:flex;flex-direction:column;min-width:0;min-height:0}
-.top{padding:14px 28px 6px}
-.top .col{position:relative;display:flex;align-items:center}
-.model{display:flex;align-items:center;gap:8px;padding:6px 10px;margin-left:-10px;border-radius:6px;font-weight:600}
-.model:hover{background:var(--tint)}
-.model small{font-weight:400;color:var(--muted);font-size:13px}
-.model .caret{width:13px;height:13px;color:var(--muted)}
-.menu{position:absolute;top:40px;left:-10px;z-index:5;background:var(--white);border:1px solid var(--line);border-radius:8px;
-  box-shadow:0 12px 32px rgba(36,34,30,.12);padding:6px;width:380px}
-.menu button{display:flex;align-items:flex-start;gap:11px;width:100%;text-align:left;padding:9px 10px;border-radius:5px}
-.menu button:hover{background:var(--tint)}
-.menu button>svg{margin-top:3px;color:var(--accent)}
-.menu b{display:block;font-weight:600}
-.menu .facts{margin-top:2px}
-.menu .check{margin-left:auto;color:var(--ink)!important}
-.menu .menu-foot{border-top:1px solid var(--line);margin-top:6px;padding-top:6px}
-.menu .menu-foot button{color:var(--muted);font-size:13px;align-items:center}
-.menu .menu-foot button>svg{margin-top:0;color:var(--muted)}
-.facts{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12.5px;color:var(--muted)}
+.main{display:flex;flex-direction:column;min-width:0;min-height:0;position:relative}
+.scroll{flex:1;overflow:auto;min-height:0;padding:28px 32px 18px}
+.col{max-width:800px;margin:0 auto}
+.hero{display:none;text-align:center}
+.hero .mark{font-size:42px}
+.hero p{margin:14px 0 0;font-size:16.5px;color:var(--ink2)}
+body.home .main{justify-content:center;padding-bottom:14vh}
+body.home .scroll{flex:0 0 auto;overflow:visible;padding-bottom:26px}
+body.home .hero{display:block}
+body.home #msgs{display:none}
+
+.dock{padding:0 32px 20px}
+.dock-in{max-width:800px;margin:0 auto;position:relative;container-type:inline-size}
+body.home .dock-in{max-width:720px}
+.pending{display:flex;gap:8px;flex-wrap:wrap;margin:0 8px 10px}
+.pending div{position:relative}
+.pending img{height:58px;border-radius:8px;display:block;box-shadow:0 4px 14px rgba(20,50,70,.14)}
+.pending button{position:absolute;top:-6px;right:-6px;background:var(--ink);color:#fff;border-radius:50%;width:18px;height:18px;display:grid;place-items:center}
+.pending button svg{width:10px;height:10px;stroke-width:2.4}
+.pill{display:flex;align-items:flex-end;gap:6px;background:#fff;border-radius:28px;padding:7px 8px 7px 9px;min-height:54px;
+  box-shadow:0 14px 36px rgba(20,50,70,.13),0 2px 6px rgba(20,50,70,.06);transition:box-shadow .2s}
+.pill:focus-within{box-shadow:0 16px 40px rgba(20,50,70,.17),0 2px 6px rgba(20,50,70,.07)}
+.pill.drag{box-shadow:0 0 0 2px #5eead4,0 16px 40px rgba(20,50,70,.17)}
+.pill textarea{flex:1;border:0;outline:0;resize:none;background:none;max-height:220px;padding:9px 4px;font-size:15px;line-height:1.5}
+.pill textarea::placeholder{color:#8f9ca3}
+.ibtn{width:40px;height:40px;border-radius:50%;display:grid;place-items:center;flex:none;color:var(--ink);transition:background .15s}
+.ibtn:hover{background:rgba(13,27,36,.06)}
+.ibtn svg{width:19px;height:19px}
+.ibtn:disabled{color:#b9c3c8;background:none}
+.send.stop{background:var(--ink);color:#fff}
+.send.stop:hover{background:#24343e}
+.under{display:flex;align-items:center;gap:8px;padding:8px 14px 0 12px;font-size:13px;position:relative;min-height:34px}
+.under .grow{flex:1}
+.tbtn{display:inline-flex;align-items:center;gap:6px;padding:4px 7px;border-radius:8px;color:var(--muted);white-space:nowrap}
+.tbtn:hover{color:var(--ink);background:rgba(255,255,255,.55)}
+.tbtn.on{color:var(--ink)}
+.tbtn svg{width:14px;height:14px}
+.tbtn.model{color:var(--ink)}
+.tbtn .caret{width:12px;height:12px}
+.tbtn .lbl{overflow:hidden;text-overflow:ellipsis;max-width:180px}
+.tbtn.model{min-width:0}
+.tbtn .mw{margin-right:-2.5px}
+.tbtn.model .lbl{max-width:240px}
+@container (max-width:560px){
+  .under{gap:2px;padding:8px 8px 0 6px}
+  .under .tbtn{padding:4px 5px}
+  .under .mw{display:none}
+  .under .lbl{max-width:92px}
+  .under .tbtn.model .lbl{max-width:120px}
+}
+.ratio i{display:block;border:1.5px solid currentColor;border-radius:2px}
+
+/* всплывающие меню */
+.menu{position:absolute;z-index:20;right:6px;width:390px;max-height:60vh;overflow:auto;background:rgba(255,255,255,.92);
+  backdrop-filter:blur(20px) saturate(1.3);-webkit-backdrop-filter:blur(20px) saturate(1.3);border:1px solid rgba(255,255,255,.9);border-radius:16px;
+  box-shadow:0 18px 50px rgba(20,50,70,.18);padding:6px}
+.menu.left{right:auto;left:6px;width:320px}
+body.home .menu{top:calc(100% + 6px)}
+body.talk .menu,.menu.up{top:auto!important;bottom:calc(100% + 6px)}
+.menu button.it{display:flex;align-items:flex-start;gap:11px;width:100%;text-align:left;padding:9px 10px;border-radius:10px}
+.menu button.it:hover{background:rgba(13,27,36,.05)}
+.menu button.it>svg{margin-top:3px}
+.menu b{display:block;font-weight:500}
+.menu .check{margin-left:auto;margin-top:3px}
+.menu .foot{border-top:1px solid var(--line2);margin-top:6px;padding-top:6px}
+.menu .foot button.it{color:var(--muted);font-size:13px;align-items:center}
+.menu .foot button.it>svg{margin-top:0}
+.menu .hint{padding:8px 10px;color:var(--muted);font-size:13px}
+.box2{width:17px;height:17px;border:1.5px solid #a6b2b8;border-radius:5px;display:grid;place-items:center;flex:none;margin-top:2px;background:#fff}
+.on>.box2,.box2.on{background:var(--ink);border-color:var(--ink);color:#fff}
+.box2 svg{width:12px;height:12px;stroke-width:2.4;opacity:0}
+.on>.box2 svg,.box2.on svg{opacity:1}
+.facts{display:flex;flex-wrap:wrap;gap:3px 14px;font-size:12.5px;color:var(--muted);margin-top:2px}
 .facts span{display:inline-flex;align-items:center;gap:5px}
 .facts svg{width:14px;height:14px}
 .facts .no{color:var(--warn)}
-.scroll{flex:1;overflow:auto;min-height:0;padding:12px 28px 24px}
-.col{max-width:860px;margin:0 auto}
 
-.notice{display:flex;gap:11px;padding:12px 14px;margin:0 0 18px;background:var(--warn-soft);border-radius:6px;color:#6b3520;line-height:1.55}
-.notice>svg{margin-top:3px}
-.notice.calm{background:var(--accent-soft);color:#284a41}
-.notice .acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
-.notice .task{margin-top:8px}
+/* подсказки */
+.notice{display:flex;gap:11px;padding:12px 15px;margin:12px 0 0;background:var(--glass2);border:1px solid var(--line2);border-radius:14px;line-height:1.55;font-size:14px}
+.notice>svg{margin-top:3px;color:var(--warn)}
+.notice.calm>svg{color:var(--ok)}
+.notice .acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:9px}
+.notice .task{margin-top:9px}
 
-.empty{padding:12vh 0 0}
-.empty h1{font-size:22px;font-weight:600;margin:0 0 6px;letter-spacing:-.01em}
-.empty p{margin:0 0 22px;color:var(--muted)}
-.empty .ex{display:flex;align-items:center;gap:11px;padding:9px 0;width:100%;text-align:left;border-top:1px solid var(--line)}
-.empty .ex:last-child{border-bottom:1px solid var(--line)}
-.empty .ex:hover{color:var(--accent)}
-.empty .ex svg{color:var(--accent)}
-
+/* сообщения */
 .msg{margin:0 0 26px}
 .msg.user{display:flex;flex-direction:column;align-items:flex-end}
-.msg.user .body{background:var(--tint);padding:9px 14px;border-radius:8px;max-width:82%;white-space:pre-wrap;overflow-wrap:anywhere}
+.msg.user .body{background:var(--glass2);border:1px solid var(--line2);padding:10px 16px;border-radius:18px;max-width:78%;white-space:pre-wrap;overflow-wrap:anywhere}
 .msg.user .body.img-req{display:flex;gap:9px;align-items:flex-start}
-.msg.user .body.img-req svg{margin-top:4px;color:var(--accent)}
-.msg.auto .body{background:none;padding:0;color:var(--muted);display:flex;align-items:center;gap:8px;font-size:13px}
+.msg.user .body.img-req svg{margin-top:4px}
+.msg.auto .body{background:none;border:0;padding:0;color:var(--muted);display:flex;align-items:center;gap:8px;font-size:13px}
 .thumbs{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px;justify-content:flex-end}
-.thumbs img{height:84px;max-width:200px;object-fit:cover;object-position:top;border-radius:5px;border:1px solid var(--line);cursor:zoom-in;display:block}
-.msg.ai .body{overflow-wrap:anywhere}
+.thumbs img{height:84px;max-width:200px;object-fit:cover;object-position:top;border-radius:10px;cursor:zoom-in;display:block;box-shadow:0 4px 14px rgba(20,50,70,.12)}
+.msg.ai .body{overflow-wrap:anywhere;font-size:15px;line-height:1.65}
 .body p{margin:0 0 12px} .body p:last-child{margin-bottom:0}
-.body h4{font-size:15px;font-weight:600;margin:20px 0 8px}
+.body h4{font-size:15.5px;font-weight:600;margin:20px 0 8px}
 .body ul,.body ol{margin:0 0 12px;padding-left:22px} .body li{margin:4px 0}
-code{font:12.5px/1.5 "Cascadia Mono",Consolas,monospace;background:var(--tint);padding:1px 5px;border-radius:3px}
-.code{margin:0 0 12px;border:1px solid var(--line);border-radius:6px;overflow:hidden;background:var(--white)}
-.code-head{display:flex;align-items:center;gap:9px;padding:8px 12px;font-size:13px;color:var(--muted)}
+code{font:12.5px/1.5 "Cascadia Mono",Consolas,monospace;background:rgba(13,27,36,.06);padding:1px 5px;border-radius:4px}
+.code{margin:0 0 12px;border:1px solid var(--line2);border-radius:12px;overflow:hidden;background:var(--glass2)}
+.code-head{display:flex;align-items:center;gap:9px;padding:9px 14px;font-size:13px;color:var(--muted)}
 .code-head span{flex:1}
 .code-head button{color:var(--ink);padding:3px 0;margin-left:14px;display:flex;align-items:center;gap:6px}
-.code-head button:hover{color:var(--accent)}
-.code pre{margin:0;padding:12px;border-top:1px solid var(--line);overflow:auto;max-height:340px}
+.code-head button:hover{color:var(--ok)}
+.code pre{margin:0;padding:12px 14px;border-top:1px solid var(--line2);overflow:auto;max-height:340px}
 .code pre code{background:none;padding:0}
 .think{margin:0 0 12px}
 .think>button{display:inline-flex;align-items:center;gap:7px;color:var(--muted);font-size:13px}
 .think>button:hover{color:var(--ink)}
-.think .chev{width:13px;height:13px;transition:transform .15s}
+.think .chev{width:13px;height:13px;transition:transform .2s var(--ease)}
 .think.open .chev{transform:rotate(90deg)}
-.think-body{margin-top:8px;padding-left:13px;border-left:2px solid var(--line);color:var(--muted);font-size:13px;line-height:1.6;
-  white-space:pre-wrap;max-height:280px;overflow:auto}
-.result{display:block;max-width:100%;max-height:600px;width:auto;height:auto;border-radius:6px;cursor:zoom-in;background:var(--tint)}
-.acts-row{display:flex;flex-wrap:wrap;gap:16px;margin-top:10px;font-size:13px;color:var(--muted)}
-.acts-row button,.acts-row a{color:inherit;text-decoration:none;display:inline-flex;align-items:center;gap:6px}
-.acts-row button:hover,.acts-row a:hover{color:var(--accent)}
-.acts-row .done{color:var(--accent)}
+.think-body{margin-top:8px;padding-left:13px;border-left:2px solid var(--line);color:var(--muted);font-size:13px;line-height:1.6;white-space:pre-wrap;max-height:280px;overflow:auto}
+.result{display:block;max-width:100%;max-height:600px;width:auto;height:auto;border-radius:14px;cursor:zoom-in;background:rgba(255,255,255,.5);
+  box-shadow:0 16px 44px rgba(20,50,70,.16)}
+.acts-row{display:flex;flex-wrap:wrap;gap:16px;margin-top:11px;font-size:13px;color:var(--muted)}
+.acts-row button{color:inherit;display:inline-flex;align-items:center;gap:6px}
+.acts-row button:hover{color:var(--ink)}
+.acts-row .done{color:var(--ok);display:inline-flex;align-items:center;gap:6px}
 .prompt-en{display:flex;gap:8px;margin-top:10px;font-size:12.5px;color:var(--muted);line-height:1.55}
 .prompt-en svg{width:14px;height:14px;margin-top:3px}
 .status{display:flex;align-items:center;gap:9px;color:var(--muted)}
-.dot{width:7px;height:7px;border-radius:50%;background:var(--accent);animation:pulse 1.2s ease-in-out infinite;flex:none}
-@keyframes pulse{50%{opacity:.25;transform:scale(.7)}}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--grad);animation:pulse 1.3s ease-in-out infinite;flex:none}
+@keyframes pulse{50%{opacity:.3;transform:scale(.65)}}
 .gen{display:grid;gap:10px;max-width:520px}
 .err{color:var(--warn);display:flex;gap:9px;align-items:flex-start;margin-top:6px}
 .err svg{margin-top:4px}
-
-/* полоса прогресса */
+.bar{height:3px;background:rgba(13,27,36,.09);border-radius:2px;overflow:hidden}
+.bar i{display:block;height:100%;background:var(--grad);transition:width .4s var(--ease)}
+.bar.wait i{width:30%!important;animation:wait 1.3s ease-in-out infinite}
+@keyframes wait{0%{transform:translateX(-100%)}100%{transform:translateX(340%)}}
 .task{display:grid;gap:6px;font-size:12.5px;color:var(--muted)}
 .task .line{display:flex;align-items:center;gap:12px}
 .task .line span{flex:1;font-variant-numeric:tabular-nums}
-.bar{height:3px;background:var(--line);border-radius:2px;overflow:hidden}
-.bar i{display:block;height:100%;background:var(--accent);transition:width .4s}
-.bar.wait i{width:30%!important;animation:wait 1.3s ease-in-out infinite}
-@keyframes wait{0%{transform:translateX(-100%)}100%{transform:translateX(340%)}}
 .task .bad{color:var(--warn)}
 
-/* ввод */
-.composer{padding:0 28px 20px}
-.box{max-width:860px;margin:0 auto;background:var(--white);border:1px solid var(--line);border-radius:8px;padding:10px 10px 8px 14px;transition:border-color .15s}
-.box:focus-within{border-color:#b9b2a3}
-.box.drag{border-color:var(--accent);background:var(--accent-soft)}
-.pending{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px}
-.pending div{position:relative}
-.pending img{height:56px;border-radius:4px;border:1px solid var(--line);display:block}
-.pending button{position:absolute;top:-6px;right:-6px;background:var(--ink);color:#fff;border-radius:50%;width:18px;height:18px;display:grid;place-items:center}
-.pending button svg{width:10px;height:10px;stroke-width:2.4}
-textarea.in{display:block;width:100%;border:0;outline:0;resize:none;background:none;max-height:200px;padding:2px 0}
-textarea::placeholder,input::placeholder{color:#a8a295}
-.tools{display:flex;align-items:center;gap:4px;margin-top:6px;color:var(--muted)}
-.tools .t{display:flex;align-items:center;gap:7px;padding:5px 8px;border-radius:5px;font-size:13px}
-.tools .t:first-child{margin-left:-8px}
-.tools .t:hover{background:var(--tint);color:var(--ink)}
-.tools .t.on{color:var(--ink);background:var(--tint)}
-.tools .t.on svg{color:var(--accent)}
-.ratios{display:flex;gap:2px;font-size:13px;margin-left:-8px}
-.ratios button{display:flex;align-items:center;gap:6px;padding:5px 8px;border-radius:5px}
-.ratios button:hover{color:var(--ink)}
-.ratios button.on{background:var(--tint);color:var(--ink)}
-.ratios i{display:block;border:1.5px solid currentColor;border-radius:2px}
-.grow{flex:1}
-.send{width:32px;height:32px;border-radius:6px;background:var(--ink);color:#fff;display:grid;place-items:center}
-.send:disabled{background:#cfc9bc}
-.send.stop{background:var(--warn)}
+/* кнопки */
+.btn{display:inline-flex;align-items:center;gap:7px;padding:7px 13px;border:1px solid var(--line);border-radius:10px;background:var(--glass2);font-size:13px;white-space:nowrap;line-height:1.4}
+.btn:hover{background:#fff}
+.btn.primary{background:var(--ink);border-color:var(--ink);color:#fff}
+.btn.primary:hover{background:#24343e}
+.btn.quiet{border-color:transparent;background:none;color:var(--muted);padding:7px 9px}
+.btn.quiet:hover{color:var(--ink);background:rgba(255,255,255,.6)}
+.btn.danger{color:var(--warn)}
+.btn:disabled{opacity:.5}
 
-/* предпросмотр */
-.preview{display:none;flex-direction:column;min-width:0;min-height:0;border-left:1px solid var(--line);background:var(--white)}
+/* предпросмотр — матовое стекло */
+.preview{display:none;flex-direction:column;min-width:0;min-height:0;background:rgba(255,255,255,.5);
+  backdrop-filter:blur(24px) saturate(1.2);-webkit-backdrop-filter:blur(24px) saturate(1.2);border-left:1px solid rgba(255,255,255,.7)}
 body.has-preview .preview{display:flex}
-.p-head{display:flex;align-items:center;gap:6px;padding:12px 16px;border-bottom:1px solid var(--line);font-size:13px;white-space:nowrap;overflow:hidden}
-.p-head b{font-weight:600;font-size:14.5px;margin-right:10px}
-.p-head button{display:flex;align-items:center;gap:7px;padding:5px 9px;border-radius:5px;color:var(--muted)}
-.p-head button:hover{background:var(--tint);color:var(--ink)}
-.p-head button.on{color:var(--ink);background:var(--tint)}
-.p-head .go{color:#fff;background:var(--accent)}
-.p-head .go:hover{background:#335a50;color:#fff}
+.p-head{display:flex;align-items:center;gap:6px;padding:14px 16px;font-size:13px;white-space:nowrap;overflow:hidden}
+.p-head b{font-weight:500;font-size:14.5px;margin-right:10px}
+.p-head button{display:flex;align-items:center;gap:7px;padding:6px 10px;border-radius:9px;color:var(--muted)}
+.p-head button:hover{background:rgba(255,255,255,.7);color:var(--ink)}
+.p-head button.on{color:var(--ink);background:rgba(255,255,255,.8)}
+.p-head .go{color:#fff;background:var(--ink)}
+.p-head .go:hover{background:#24343e;color:#fff}
 .p-head .go:disabled{opacity:.5}
-.stage{flex:1;min-height:0;overflow:hidden;position:relative;background:#e9e5db}
-.stage iframe{border:0;background:#fff;transform-origin:0 0;position:absolute;top:0;left:0;box-shadow:0 0 0 1px rgba(36,34,30,.08),0 10px 30px rgba(36,34,30,.10)}
+.grow{flex:1}
+.stage{flex:1;min-height:0;overflow:hidden;position:relative}
+.stage iframe{border:0;background:#fff;transform-origin:0 0;position:absolute;top:0;left:0;border-radius:6px;
+  box-shadow:0 0 0 1px rgba(13,27,36,.06),0 18px 50px rgba(20,50,70,.16)}
 
-/* настройки */
-.settings{display:none;flex-direction:column;min-width:0;min-height:0}
-body.in-settings .settings{display:flex}
-.s-top{padding:16px 28px 10px}
-.s-top .col{display:flex;align-items:center;gap:12px}
-.s-top h1{font-size:19px;font-weight:600;margin:0;flex:1;letter-spacing:-.01em}
-.s-scroll{flex:1;overflow:auto;min-height:0;padding:0 28px 60px}
-.sec{padding:26px 0 8px;border-top:1px solid var(--line)}
-.sec:first-child{border-top:0;padding-top:8px}
-.sec h2{font-size:15.5px;font-weight:600;margin:0 0 4px;display:flex;align-items:center;gap:9px}
-.sec h2 svg{color:var(--accent)}
-.sec>p.lead{margin:0 0 12px;color:var(--muted);font-size:13.5px}
-.sub{font-size:11.5px;font-weight:500;color:var(--muted);letter-spacing:.06em;text-transform:uppercase;margin:18px 0 2px}
-.row{display:grid;grid-template-columns:20px minmax(0,1fr) auto;gap:4px 12px;padding:13px 0;border-top:1px solid var(--line);align-items:start}
-.sub+.row,.lead+.row{border-top:0}
-.row>svg{margin-top:3px;color:var(--accent)}
+/* страницы: проекты, навыки, модели */
+.page{display:none;flex-direction:column;min-width:0;min-height:0;overflow:auto;padding:34px 40px 70px}
+body.in-page .page{display:flex}
+.page .col{width:100%}
+.p-top{display:flex;align-items:center;gap:12px;margin-bottom:6px}
+.p-top h1{font-size:23px;font-weight:500;margin:0;flex:1;letter-spacing:-.01em}
+.lead{margin:0 0 18px;color:var(--muted);font-size:14px;max-width:640px}
+.sec{padding:24px 0 6px}
+.sec h2{font-size:16px;font-weight:500;margin:0 0 4px;display:flex;align-items:center;gap:9px}
+.sub{font-size:12px;font-weight:500;color:var(--muted);letter-spacing:.05em;text-transform:uppercase;margin:18px 0 2px}
+.row{display:grid;grid-template-columns:20px minmax(0,1fr) auto;gap:4px 12px;padding:13px 0;border-top:1px solid var(--line2);align-items:start}
+.row.click{cursor:pointer;border-radius:10px}
+.row.click:hover{background:rgba(255,255,255,.45)}
+.row>svg{margin-top:3px;color:var(--ink2)}
 .row>svg.off{color:var(--warn)}
-.row>svg.muted{color:var(--muted)}
-.row .what b{font-weight:600}
+.row>svg.ok{color:var(--ok)}
+.row .what b{font-weight:500}
 .row .what p{margin:2px 0 0;font-size:13px;color:var(--muted)}
-.row .what .facts{margin-top:4px}
+.row .what .clip{display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;overflow:hidden}
 .row .acts{display:flex;gap:6px;align-items:center;flex-wrap:wrap;justify-content:flex-end}
-.row .task{grid-column:2 / 4;margin-top:6px}
-.tag{font-size:12px;color:var(--accent);display:inline-flex;align-items:center;gap:5px}
-.tag.warn{color:var(--warn)}
-.pull{display:flex;gap:8px;padding:12px 0 4px;border-top:1px solid var(--line)}
-.pull input{flex:1;border:1px solid var(--line);border-radius:6px;padding:7px 11px;background:var(--white);font-size:13.5px;outline:0}
-.pull input:focus{border-color:#b9b2a3}
-.opt{display:flex;gap:11px;align-items:flex-start;padding:13px 0;border-top:1px solid var(--line);width:100%;text-align:left}
-.opt .box2{width:17px;height:17px;border:1.5px solid #b5ad9d;border-radius:4px;display:grid;place-items:center;margin-top:2px;flex:none;background:var(--white)}
-.opt.on .box2{background:var(--accent);border-color:var(--accent);color:#fff}
-.opt .box2 svg{width:12px;height:12px;stroke-width:2.4;opacity:0}
-.opt.on .box2 svg{opacity:1}
+.row .task,.row .edit{grid-column:2 / 4;margin-top:6px}
+.tag{font-size:12px;color:var(--ok);display:inline-flex;align-items:center;gap:5px}
+.tag svg{width:13px;height:13px}
+.field{width:100%;border:1px solid var(--line);border-radius:12px;padding:10px 13px;background:rgba(255,255,255,.82);font-size:14px;outline:0}
+.field:focus{border-color:rgba(13,27,36,.28);background:#fff}
+textarea.field{min-height:220px;line-height:1.6;resize:vertical;font-size:13.5px}
+textarea.field.short{min-height:110px}
+.name-in{font-size:22px;font-weight:500;border:0;background:none;outline:0;padding:2px 0;width:100%;letter-spacing:-.01em;border-bottom:1px dashed transparent}
+.name-in:hover,.name-in:focus{border-bottom-color:var(--line)}
+.edit{display:grid;gap:9px}
+.edit .note{margin:0;font-size:12.5px;color:var(--muted)}
+.edit .acts{display:flex;gap:8px;align-items:center;justify-content:flex-start!important}
+.pull{display:flex;gap:8px;padding:12px 0 4px;border-top:1px solid var(--line2)}
+.opt{display:flex;gap:11px;align-items:flex-start;padding:13px 0;border-top:1px solid var(--line2);width:100%;text-align:left}
 .opt p{margin:2px 0 0;font-size:13px;color:var(--muted)}
-.prompt-edit{display:grid;gap:8px;margin:10px 0 14px}
-.prompt-edit textarea{width:100%;min-height:260px;border:1px solid var(--line);border-radius:6px;padding:12px 14px;background:var(--white);
-  font-size:13.5px;line-height:1.6;resize:vertical;outline:0}
-.prompt-edit textarea.short{min-height:110px}
-.prompt-edit textarea:focus{border-color:#b9b2a3}
-.prompt-edit .acts{display:flex;gap:8px;align-items:center}
-.fold{display:flex;align-items:center;gap:8px;color:var(--ink);padding:10px 0 0;font-weight:500}
-.fold .chev{width:13px;height:13px;color:var(--muted);transition:transform .15s}
-.fold.open .chev{transform:rotate(90deg)}
 .path{font:12.5px "Cascadia Mono",Consolas,monospace;color:var(--muted);overflow-wrap:anywhere}
+.back{display:inline-flex;align-items:center;gap:7px;color:var(--muted);font-size:13px;margin-bottom:14px}
+.back:hover{color:var(--ink)}
 
 /* окна поверх */
-.overlay{position:fixed;inset:0;background:rgba(36,34,30,.38);z-index:30;display:grid;place-items:center;padding:24px}
-.dlg{background:var(--white);border-radius:10px;width:min(760px,100%);max-height:calc(100vh - 48px);display:flex;flex-direction:column;
-  box-shadow:0 24px 60px rgba(36,34,30,.25)}
-.dlg-head{padding:20px 22px 0}
-.dlg-head h3{margin:0 0 4px;font-size:17px;font-weight:600}
+.overlay{position:fixed;inset:0;background:rgba(13,27,36,.28);backdrop-filter:blur(6px);z-index:30;display:grid;place-items:center;padding:24px}
+.dlg{background:rgba(255,255,255,.96);border-radius:18px;width:min(760px,100%);max-height:calc(100vh - 48px);display:flex;flex-direction:column;box-shadow:0 30px 70px rgba(13,27,36,.25)}
+.dlg-head{padding:22px 24px 0}
+.dlg-head h3{margin:0 0 4px;font-size:18px;font-weight:500}
 .dlg-head p{margin:0;color:var(--muted);font-size:13.5px}
-.dlg-body{padding:14px 22px;overflow:auto;display:grid;gap:12px}
+.dlg-body{padding:14px 24px;overflow:auto;display:grid;gap:12px}
 .dlg-req{display:flex;gap:10px;align-items:flex-start;font-size:13px;color:var(--muted)}
-.dlg-req img{height:64px;border-radius:4px;border:1px solid var(--line)}
+.dlg-req img{height:64px;border-radius:8px}
 .dlg-req span{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
-.dlg textarea{width:100%;min-height:300px;border:1px solid var(--line);border-radius:6px;padding:12px 14px;font-size:13.5px;line-height:1.6;resize:vertical;outline:0}
-.dlg textarea:focus{border-color:#b9b2a3}
-.dlg-foot{display:flex;gap:8px;align-items:center;padding:12px 22px 18px;border-top:1px solid var(--line)}
+.dlg-foot{display:flex;gap:8px;align-items:center;padding:12px 24px 20px;border-top:1px solid var(--line2)}
 .dlg-foot .grow{font-size:12.5px;color:var(--muted)}
-.zoom{position:fixed;inset:0;background:rgba(36,34,30,.82);z-index:40;display:grid;place-items:center;cursor:zoom-out;padding:32px;overflow:auto}
-.zoom img{max-width:100%;border-radius:4px}
-.toast{position:fixed;left:50%;bottom:26px;transform:translateX(-50%);background:var(--ink);color:#fff;padding:9px 16px;border-radius:6px;
-  font-size:13px;z-index:50;box-shadow:0 10px 30px rgba(0,0,0,.2);max-width:80vw}
+.zoom{position:fixed;inset:0;background:rgba(13,27,36,.82);z-index:40;display:grid;place-items:center;cursor:zoom-out;padding:32px;overflow:auto}
+.zoom img{max-width:100%;border-radius:8px}
+.toast{position:fixed;left:50%;bottom:26px;transform:translateX(-50%);background:var(--ink);color:#fff;padding:10px 18px;border-radius:12px;font-size:13px;z-index:50;
+  box-shadow:0 12px 34px rgba(0,0,0,.2);max-width:80vw;animation:up .3s var(--ease)}
+@keyframes up{from{opacity:0;transform:translate(-50%,8px)}}
 </style>
 </head>
-<body>
+<body class="home">
+<div class="bg" aria-hidden="true"><i class="b1"></i><i class="b2"></i><i class="b3"></i><i class="b4"></i></div>
+<div class="veil" aria-hidden="true"></div>
 <svg hidden>
   <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></symbol>
   <symbol id="i-eye-off" viewBox="0 0 24 24"><path d="M3 3l18 18M10.6 5.1A9.9 9.9 0 0 1 12 5c6.4 0 10 7 10 7a17 17 0 0 1-3.2 4M6.6 6.6C3.8 8.4 2 12 2 12s3.6 7 10 7a9.4 9.4 0 0 0 5.4-1.6M9.9 9.9a3 3 0 0 0 4.2 4.2"/></symbol>
   <symbol id="i-img" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="m21 16-5-5-8 9"/></symbol>
   <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
   <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
-  <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 5v14M6 13l6 6 6-6"/></symbol>
   <symbol id="i-right" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
   <symbol id="i-left" viewBox="0 0 24 24"><path d="M19 12H5M11 6l-6 6 6 6"/></symbol>
   <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 5 5 9-10"/></symbol>
-  <symbol id="i-clip" viewBox="0 0 24 24"><path d="m21 11-8.6 8.6a5 5 0 0 1-7-7L13.5 4.4a3.3 3.3 0 0 1 4.7 4.7l-8.2 8.2a1.7 1.7 0 0 1-2.4-2.4L15 7.5"/></symbol>
-  <symbol id="i-up" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></symbol>
-  <symbol id="i-stop" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="1"/></symbol>
+  <symbol id="i-send" viewBox="0 0 24 24"><path d="M21 3 3 10.4l7.2 2.9L13.6 21 21 3ZM10.2 13.3l4.6-4.6"/></symbol>
+  <symbol id="i-stop" viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="1.5"/></symbol>
   <symbol id="i-code" viewBox="0 0 24 24"><path d="m8 8-4 4 4 4M16 8l4 4-4 4M13.5 5l-3 14"/></symbol>
   <symbol id="i-open" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 4v16"/></symbol>
   <symbol id="i-pc" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="1.5"/><path d="M8 20h8M12 16v4"/></symbol>
@@ -281,11 +321,12 @@ body.in-settings .settings{display:flex}
   <symbol id="i-save" viewBox="0 0 24 24"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></symbol>
   <symbol id="i-warn" viewBox="0 0 24 24"><path d="M12 4 2.5 20h19L12 4ZM12 10v4.5M12 17.4v.1"/></symbol>
   <symbol id="i-shot" viewBox="0 0 24 24"><path d="M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8M16 4h2.5A1.5 1.5 0 0 1 20 5.5V8M20 16v2.5a1.5 1.5 0 0 1-1.5 1.5H16M8 20H5.5A1.5 1.5 0 0 1 4 18.5V16"/></symbol>
-  <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/></symbol>
   <symbol id="i-chip" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="1.5"/><rect x="9.5" y="9.5" width="5" height="5"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/></symbol>
   <symbol id="i-disk" viewBox="0 0 24 24"><ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></symbol>
   <symbol id="i-spark" viewBox="0 0 24 24"><path d="M12 3c.5 4.2 2.8 6.5 7 7-4.2.5-6.5 2.8-7 7-.5-4.2-2.8-6.5-7-7 4.2-.5 6.5-2.8 7-7ZM19 16c.2 1.6 1.1 2.5 2.7 2.7-1.6.2-2.5 1.1-2.7 2.7-.2-1.6-1.1-2.5-2.7-2.7 1.6-.2 2.5-1.1 2.7-2.7Z"/></symbol>
+  <symbol id="i-wand" viewBox="0 0 24 24"><path d="m4 20 11-11M14 4v3M12.5 5.5h3M19 9v3M17.5 10.5h3M9 3v2M8 4h2M15 9l-1-1"/></symbol>
   <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2.5h8a2 2 0 0 1 2 2V18a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z"/></symbol>
+  <symbol id="i-chat" viewBox="0 0 24 24"><path d="M5 5h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H10l-5 4v-4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z"/></symbol>
   <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></symbol>
   <symbol id="i-book" viewBox="0 0 24 24"><path d="M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2V5ZM4 19a2 2 0 0 1 2-2h13v4H6a2 2 0 0 1-2-2ZM8 7h7"/></symbol>
   <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.5 3.8 5.5 3.8 9s-1.3 6.5-3.8 9c-2.5-2.5-3.8-5.5-3.8-9S9.5 5.5 12 3Z"/></symbol>
@@ -294,30 +335,34 @@ body.in-settings .settings{display:flex}
   <symbol id="i-ext" viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9M18 14v4.5a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 4 18.5v-11A1.5 1.5 0 0 1 5.5 6H10"/></symbol>
   <symbol id="i-doc" viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6V3ZM14 3v4h4M9 12h6M9 16h6"/></symbol>
   <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 5v14l12-7L7 5Z"/></symbol>
+  <symbol id="i-pen" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16v4ZM14 6l4 4"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M2 12h3M19 12h3M4.9 19.1 7 17M17 7l2.1-2.1"/></symbol>
 </svg>
 
 <aside class="side">
-  <div class="brand"><svg><use href="#i-eye"/></svg><span id="brand">Silm</span><small id="ver"></small></div>
-  <button class="new" id="new"><svg><use href="#i-plus"/></svg>Новый чат</button>
+  <div class="mark"><span>Silm</span><b>AI</b></div>
+  <nav class="nav"></nav>
   <h6>Чаты</h6>
   <div class="chats" id="chats"></div>
-  <div class="foot" id="foot"></div>
+  <div class="legal">Не для продажи<br>Личный ИИ для Andrii<small>Все права защищены · 2026</small></div>
 </aside>
 
 <main class="main">
-  <div class="top"><div class="col">
-    <button class="model" id="model"></button>
-    <div class="menu" id="menu" hidden></div>
+  <div class="scroll" id="scroll"><div class="col">
+    <div class="hero"><div class="mark"><span>Silm</span><b>AI</b></div><p>Создадим что-то удивительное</p></div>
+    <div id="msgs"></div>
   </div></div>
-  <div class="scroll" id="scroll"><div class="col"><div id="notice"></div><div id="msgs"></div></div></div>
-  <div class="composer">
-    <div class="box" id="box">
-      <div class="pending" id="pending" hidden></div>
-      <textarea class="in" id="input" rows="1"></textarea>
-      <div class="tools" id="tools"></div>
-      <input type="file" id="file" accept="image/*" multiple hidden>
+  <div class="dock"><div class="dock-in" id="dockIn">
+    <div class="pending" id="pending" hidden></div>
+    <div class="pill" id="pill">
+      <button class="ibtn" id="attach" title="Приложить скриншот"><svg><use href="#i-plus"/></svg></button>
+      <textarea id="input" rows="1"></textarea>
+      <button class="ibtn send" id="send"></button>
     </div>
-  </div>
+    <div class="under" id="under"></div>
+    <div id="notice"></div>
+    <input type="file" id="file" accept="image/*" multiple hidden>
+  </div></div>
 </main>
 
 <section class="preview">
@@ -333,19 +378,7 @@ body.in-settings .settings{display:flex}
   <div class="stage" id="stage"><iframe id="frame" sandbox="allow-scripts"></iframe></div>
 </section>
 
-<section class="settings">
-  <div class="s-top"><div class="col">
-    <h1>Настройки</h1>
-    <button class="btn" data-go="chat"><svg><use href="#i-left"/></svg>К чату</button>
-  </div></div>
-  <div class="s-scroll"><div class="col">
-    <div class="sec" id="sDesigner"></div>
-    <div class="sec" id="sImages"></div>
-    <div class="sec" id="sRules"></div>
-    <div class="sec" id="sTrain"></div>
-    <div class="sec" id="sAbout"></div>
-  </div></div>
-</section>
+<section class="page" id="page"><div class="col" id="pageCol"></div></section>
 
 <script>
 const IMG = '__image__';
@@ -358,20 +391,28 @@ const api = (url, opt = {}) => fetch(url, {...opt, headers: {'Content-Type': 'ap
 const get = url => api(url).then(r => r.json());
 const post = (url, body, method = 'POST') => api(url, {method, body: body === undefined ? undefined : JSON.stringify(body)}).then(r => r.json());
 const size = n => { if (!n) return ''; const g = n / 1e9; return g >= 1 ? (g >= 10 ? Math.round(g) : g.toFixed(1)).toString().replace('.', ',') + ' ГБ' : Math.max(1, Math.round(n / 1e6)) + ' МБ'; };
-const RATIO_ICON = {'1:1': [12, 12], '3:2': [15, 10], '2:3': [10, 15], '16:9': [16, 9], '9:16': [9, 16]};
-const S = {st: null, prompts: null, chats: [], chat: null, busy: false, status: '', prog: null, abort: null, pending: [],
-  preview: null, vp: 'desktop', ratio: '1:1', view: 'chat', think: new Set(), confirm: null, folds: new Set()};
+const plural = (n, a, b, c) => { const m = n % 10, h = n % 100; return m === 1 && h !== 11 ? a : m >= 2 && m <= 4 && (h < 12 || h > 14) ? b : c; };
+const RATIO_ICON = {'1:1': [11, 11], '3:2': [14, 9], '2:3': [9, 14], '16:9': [15, 8], '9:16': [8, 15]};
+const BUILTIN = [
+  {id: 'designer', icon: 'eye', name: 'Дизайнер — основные правила', note: 'Характер и вкус Дизайнера. Действуют всегда.'},
+  {id: 'critique', icon: 'loop', name: 'Проверка вёрстки', note: 'Что Дизайнер делает по кнопке «Проверить и исправить».', short: true,
+    hint: '<code>{width}</code> в тексте заменится на ширину снимка — 1440 или 390 px.'},
+  {id: 'image', icon: 'globe', name: 'Описания для картинок', note: 'Как Дизайнер переводит ваше описание для модели картинок.', short: true},
+];
+const S = {st: null, prompts: null, chats: [], projects: [], skills: [], chat: null, busy: false, status: '', prog: null, abort: null,
+  pending: [], preview: null, vp: 'desktop', ratio: '1:1', view: 'chat', proj: null, edit: null, think: new Set(), confirm: null, menu: null};
 
 /* ---------- данные ---------- */
 const models = () => S.st?.ollama.models || [];
 const minfo = name => models().find(m => m.name === name);
 const isImg = () => S.chat && S.chat.model === IMG;
 const tasksList = () => S.st?.tasks || [];
-const taskFor = key => tasksList().find(t => t.key === key && t.state === 'running') || tasksList().find(t => t.key === key);
+const taskFor = key => { const ts = tasksList().filter(t => t.key === key); return ts.find(t => t.state === 'running') || ts[ts.length - 1]; };
 const anyRunning = () => tasksList().some(t => t.state === 'running');
 const imgModel = () => { const ms = S.st.images.models; return ms.find(m => m.id === S.st.settings.image_model) || ms[0]; };
 const imagesReady = () => S.st.images.engine.installed && !!imgModel()?.installed;
-
+const project = id => S.projects.find(p => p.id === id);
+const chatsIn = id => S.chats.filter(c => c.project === id);
 function pickModel(want) {
   const names = models().map(m => m.name);
   if (want === IMG) return IMG;
@@ -422,65 +463,93 @@ function renderAnswer(text, mi) {
       + `<pre ${html || lines > 14 ? 'hidden' : ''}><code>${esc(b.body.trimEnd())}</code></pre></div>`;
   }).join('');
 }
-
-/* ---------- полоса задачи ---------- */
 function taskHtml(t, label) {
-  if (!t) return '';
-  if (t.state === 'error') return `<div class="task"><div class="line"><span class="bad">${ico('warn')} ${esc(t.error)}</span></div></div>`;
+  if (!t || t.state === 'done') return '';
+  if (t.state === 'error') return `<div class="task"><div class="line"><span class="bad">${esc(t.error)}</span></div></div>`;
   if (t.state === 'cancelled') return `<div class="task"><div class="line"><span>${esc(t.message)}</span></div></div>`;
-  if (t.state === 'done') return '';
   const pct = t.total ? Math.min(100, Math.floor(t.done / t.total * 100)) : 0;
-  const info = [label || t.message, t.total ? `${pct}% · ${size(t.done) || '0 МБ'} из ${size(t.total)}` : '', t.speed > 1e5 ? size(t.speed) + '/с' : '']
-    .filter(Boolean).join(' · ');
+  const info = [label || t.message, t.total ? `${pct}% · ${size(t.done) || '0 МБ'} из ${size(t.total)}` : '', t.speed > 1e5 ? size(t.speed) + '/с' : ''].filter(Boolean).join(' · ');
   return `<div class="task"><div class="bar ${t.total ? '' : 'wait'}"><i style="width:${pct}%"></i></div>`
     + `<div class="line"><span>${esc(info)}</span><button class="btn quiet" data-cancel="${t.id}">${ico('x')}Остановить</button></div></div>`;
 }
 
 /* ---------- боковая панель ---------- */
 function renderSide() {
-  $('#chats').innerHTML = S.chats.map(c => `<div class="chat-row ${S.chat && c.id === S.chat.id && S.view === 'chat' ? 'on' : ''}" data-chat="${c.id}"><span>${esc(c.title)}</span><button data-del="${c.id}" title="Удалить">${ico('x')}</button></div>`).join('');
-  const st = S.st, o = st.ollama, im = st.images;
-  const d = !o.installed ? ['off', 'Дизайнер: нет Ollama'] : !o.running ? ['off', 'Дизайнер: запускаю…'] : !o.models.length ? ['off', 'Дизайнер: нет моделей'] : ['ok', 'Дизайнер: готов'];
-  const i = imagesReady() ? ['ok', `Картинки: ${imgModel().title}`] : ['off', im.engine.installed ? 'Картинки: нет модели' : 'Картинки: не установлены'];
-  const run = tasksList().filter(t => t.state === 'running');
-  const pct = run.length ? (() => { const d0 = run.reduce((a, t) => a + t.done, 0), t0 = run.reduce((a, t) => a + t.total, 0); return t0 ? Math.floor(d0 / t0 * 100) + '%' : ''; })() : '';
-  $('#foot').innerHTML = `<button class="foot-btn ${d[0]}" data-go="settings">${ico('eye')}<span>${d[1]}</span></button>`
-    + `<button class="foot-btn ${i[0]}" data-go="settings">${ico('img')}<span>${i[1]}</span></button>`
-    + (run.length ? `<button class="foot-btn" data-go="settings">${ico('dl')}<span>Скачивается: ${run.length}</span><b class="pct">${pct}</b></button>` : '')
-    + `<button class="foot-btn ${S.view === 'settings' ? 'on' : ''}" data-go="settings">${ico('gear')}<span>Модели и настройки</span></button>`;
+  const st = S.st, run = tasksList().filter(t => t.state === 'running');
+  const ready = st.ollama.running && models().length;
+  const pct = run.length ? (() => { const d = run.reduce((a, t) => a + t.done, 0), t = run.reduce((a, t) => a + t.total, 0); return t ? Math.floor(d / t * 100) + '%' : '…'; })() : '';
+  const on = v => S.view === v ? 'on' : '';
+  $('.nav').innerHTML = `<button data-go="new">${ico('plus')}Новый чат</button>`
+    + `<button class="${on('projects')}" data-go="projects">${ico('folder')}Проекты</button>`
+    + `<button class="${on('skills')}" data-go="skills">${ico('wand')}Навыки</button>`
+    + `<button class="${on('models')}" data-go="models">${ico('chip')}Модели${run.length ? `<span class="pct">${pct}</span>` : (ready ? '' : `<span class="need" title="Нужно настроить">${ico('warn')}</span>`)}</button>`;
+  $('#chats').innerHTML = S.chats.map(c => `<div class="chat-row ${S.chat && c.id === S.chat.id && S.view === 'chat' ? 'on' : ''}" data-chat="${c.id}" title="${esc(c.title)}${c.project && project(c.project) ? ' · ' + esc(project(c.project).name) : ''}">`
+    + `${c.project && project(c.project) ? ico('folder', 'fold') : ''}<span>${esc(c.title)}</span><button data-del="${c.id}" title="Удалить чат">${ico('x')}</button></div>`).join('')
+    || `<div class="chat-row" style="cursor:default;color:var(--muted)">Пока пусто</div>`;
 }
 
-/* ---------- верхняя панель и меню моделей ---------- */
+/* ---------- поле ввода и строка под ним ---------- */
 function modelFacts(m) {
   return `<span class="${m.vision ? '' : 'no'}">${ico(m.vision ? 'eye' : 'eye-off')}${m.vision ? 'видит картинки' : 'не видит картинки'}</span>`
     + (m.thinking ? `<span>${ico('spark')}размышляет</span>` : '') + (m.size ? `<span>${ico('disk')}${size(m.size)}</span>` : '');
 }
-function renderTop() {
+function renderUnder() {
   if (!S.chat) return;
-  const im = imgModel();
-  const cur = isImg() ? {icon: 'img', label: 'Картинки', sub: im?.title || ''} : {icon: 'eye', label: 'Дизайнер', sub: S.chat.model};
-  $('#model').innerHTML = `${ico(cur.icon)}${cur.label} <small>${esc(cur.sub)}</small><svg class="caret"><use href="#i-down"/></svg>`;
-  const items = models().map(m => `<button data-model="${esc(m.name)}">${ico('eye')}<span><b>Дизайнер · ${esc(m.name)}</b><span class="facts">${modelFacts(m)}</span></span>${m.name === S.chat.model ? ico('check', 'check') : ''}</button>`);
-  items.push(`<button data-model="${IMG}">${ico('img')}<span><b>Картинки · ${esc(im?.title || 'SDXL')}</b><span class="facts">${imagesReady() ? `<span>${ico('check')}готовы</span>` : `<span class="no">${ico('warn')}нужно скачать</span>`}</span></span>${isImg() ? ico('check', 'check') : ''}</button>`);
-  $('#menu').innerHTML = items.join('') + `<div class="menu-foot"><button data-go="settings">${ico('dl')}Скачать другие модели</button></div>`;
-  $('#input').placeholder = isImg() ? 'Опишите картинку — можно по-русски' : 'Спросите, приложите скриншот или опишите, что сверстать';
-  renderTools();
-}
-function renderTools() {
-  if (!S.chat) return;
-  let html;
+  const c = S.chat, im = imgModel();
+  let left = '';
   if (isImg()) {
-    html = `<div class="ratios">${Object.entries(RATIO_ICON).map(([k, r]) => `<button data-ratio="${k}" class="${k === S.ratio ? 'on' : ''}"><i style="width:${r[0]}px;height:${r[1]}px"></i>${k}</button>`).join('')}</div>`;
+    left = Object.entries(RATIO_ICON).map(([k, r]) => `<button class="tbtn ratio ${k === S.ratio ? 'on' : ''}" data-ratio="${k}"><i style="width:${r[0]}px;height:${r[1]}px"></i>${k}</button>`).join('');
   } else {
-    const m = minfo(S.chat.model);
-    html = `<button class="t" id="attach">${ico('clip')}Скриншот</button>`
-      + (m?.thinking ? `<button class="t ${S.st.settings.think ? 'on' : ''}" data-setting="think" title="Модель думает перед ответом: дольше, но точнее">${ico('spark')}Размышлять</button>` : '');
+    const m = minfo(c.model), p = project(c.project), n = (c.skills || []).filter(id => S.skills.some(s => s.id === id)).length;
+    left = (m?.thinking ? `<button class="tbtn ${S.st.settings.think ? 'on' : ''}" data-setting="think" title="Модель думает перед ответом: дольше, но точнее">${ico('spark')}<span class="lbl">Размышлять</span></button>` : '')
+      + `<button class="tbtn ${p ? 'on' : ''}" data-menu="project" title="Проект чата">${ico('folder')}<span class="lbl">${p ? esc(p.name) : 'Без проекта'}</span></button>`
+      + `<button class="tbtn ${n ? 'on' : ''}" data-menu="skills" title="Навыки чата">${ico('wand')}<span class="lbl">${n ? `Навыки · ${n}` : 'Навыки'}</span></button>`;
   }
-  $('#tools').innerHTML = html + `<span class="grow"></span><button class="send" id="send"></button>`;
+  const label = isImg() ? (im?.title || 'Картинки') : c.model;
+  $('#under').innerHTML = left + `<span class="grow"></span><button class="tbtn model" data-menu="model" title="Модель">${'<span class="mw">Модель</span>'}<span class="lbl">${esc(label)}</span>${ico('down', 'caret')}</button>`
+    + (S.menu ? menuHtml() : '');
+  const mn = $('#under .menu');  // в низком окне меню не помещается вниз — открываем вверх
+  if (mn && mn.getBoundingClientRect().bottom > innerHeight - 8) mn.classList.add('up');
+  $('#attach').hidden = isImg();
+  placeholder();
   renderComposer();
 }
+function placeholder() {
+  const narrow = $('#dockIn').clientWidth < 560;
+  $('#input').placeholder = isImg() ? (narrow ? 'Опишите картинку…' : 'Опишите картинку — можно по-русски…')
+    : (narrow ? 'Задача, правка или скриншот…' : 'Напишите задачу или приложите скриншот…');
+}
+new ResizeObserver(() => S.chat && placeholder()).observe($('#dockIn'));
+function menuHtml() {
+  const c = S.chat;
+  if (S.menu === 'model') {
+    const items = models().map(m => `<button class="it" data-model="${esc(m.name)}">${ico('eye')}<span><b>Дизайнер · ${esc(m.name)}</b><span class="facts">${modelFacts(m)}</span></span>${m.name === c.model ? ico('check', 'check') : ''}</button>`);
+    const im = imgModel();
+    items.push(`<button class="it" data-model="${IMG}">${ico('img')}<span><b>Картинки · ${esc(im?.title || 'SDXL')}</b><span class="facts">${imagesReady() ? `<span>${ico('check')}готовы</span>` : `<span class="no">${ico('warn')}нужно скачать</span>`}</span></span>${isImg() ? ico('check', 'check') : ''}</button>`);
+    return `<div class="menu">${items.join('')}<div class="foot"><button class="it" data-go="models">${ico('dl')}Скачать другие модели</button></div></div>`;
+  }
+  if (S.menu === 'project') {
+    const items = S.projects.map(p => `<button class="it" data-set-project="${p.id}">${ico('folder')}<span><b>${esc(p.name)}</b></span>${c.project === p.id ? ico('check', 'check') : ''}</button>`);
+    return `<div class="menu left">${items.join('') || '<div class="hint">Проектов пока нет</div>'}`
+      + `<button class="it" data-set-project="">${ico('x')}<span><b>Без проекта</b></span>${!c.project ? ico('check', 'check') : ''}</button>`
+      + `<div class="foot"><button class="it" data-go="projects">${ico('plus')}Новый проект</button></div></div>`;
+  }
+  const items = S.skills.map(s => { const on = (c.skills || []).includes(s.id); return `<button class="it ${on ? 'on' : ''}" data-toggle-skill="${s.id}"><span class="box2">${ico('check')}</span><span><b>${esc(s.name)}</b></span></button>`; });
+  return `<div class="menu left">${items.join('') || '<div class="hint">Своих навыков пока нет: это наборы правил, которые Дизайнер читает в этом чате.</div>'}`
+    + `<div class="foot"><button class="it" data-go="skills">${ico('wand')}${S.skills.length ? 'Все навыки' : 'Создать навык'}</button></div></div>`;
+}
+function renderComposer() {
+  const b = $('#send');
+  b.className = 'ibtn send' + (S.busy ? ' stop' : '');
+  b.innerHTML = ico(S.busy ? 'stop' : 'send');
+  b.title = S.busy ? 'Остановить' : 'Отправить';
+  b.disabled = !S.busy && !$('#input').value.trim() && !S.pending.length;
+  $('#pending').hidden = !S.pending.length;
+  $('#pending').innerHTML = S.pending.map((n, i) => `<div><img src="/files/${n}"><button data-unpin="${i}">${ico('x')}</button></div>`).join('');
+  $('#critique').disabled = S.busy;
+}
 
-/* ---------- сообщение-подсказка над чатом ---------- */
+/* ---------- подсказка под полем ---------- */
 function noticeHtml() {
   const st = S.st, o = st.ollama;
   if (isImg()) {
@@ -490,25 +559,24 @@ function noticeHtml() {
       const need = [!eng.installed && `движок (≈ ${size(eng.size)})`, !im.installed && `модель ${im.title} (≈ ${size(im.size)})`].filter(Boolean).join(' и ');
       const busy = (te && te.state === 'running') || (tm && tm.state === 'running');
       return `<div class="notice calm">${ico('img')}<div>Для картинок нужно один раз скачать ${need}. Всё останется на этом компьютере.`
-        + (busy ? '' : `<div class="acts"><button class="btn primary" data-install-images>${ico('dl')}Скачать всё</button><button class="btn" data-go="settings">Подробнее</button></div>`)
+        + (busy ? '' : `<div class="acts"><button class="btn primary" data-install-images>${ico('dl')}Скачать всё</button><button class="btn" data-go="models">Подробнее</button></div>`)
         + (te ? taskHtml(te, 'Движок') : '') + (tm ? taskHtml(tm, im.title) : '') + `</div></div>`;
     }
-    if (!eng.gpu) return `<div class="notice">${ico('warn')}<div>Движок не нашёл видеокарту NVIDIA — картинки будут рисоваться на процессоре, очень долго. Обновите драйвер видеокарты и перезапустите Silm.</div></div>`;
+    if (!eng.gpu) return `<div class="notice">${ico('warn')}<div>Движок не нашёл видеокарту NVIDIA — картинки будут рисоваться на процессоре, очень долго. Обновите драйвер видеокарты и перезапустите SilmAI.</div></div>`;
     return '';
   }
-  if (!o.installed) return `<div class="notice">${ico('warn')}<div>Для Дизайнера нужна Ollama — она запускает языковые модели на вашей видеокарте. Установите её, дальше Silm будет запускать её сама.<div class="acts"><button class="btn primary" data-url="https://ollama.com/download">${ico('ext')}Скачать Ollama</button></div></div></div>`;
-  if (!o.running) return `<div class="notice calm"><i class="dot"></i><div>Запускаю Ollama…</div></div>`;
+  if (!o.installed) return `<div class="notice">${ico('warn')}<div>Для Дизайнера нужна Ollama — она запускает языковые модели на вашей видеокарте. Установите её, дальше SilmAI будет запускать её сама.<div class="acts"><button class="btn primary" data-url="https://ollama.com/download">${ico('ext')}Скачать Ollama</button></div></div></div>`;
+  if (!o.running) return `<div class="notice calm"><i class="dot" style="margin-top:7px"></i><div>Запускаю Ollama…</div></div>`;
   const m = minfo(S.chat.model);
   if (!m) {
-    const name = S.chat.model, t = taskFor('pull:' + name);
-    return `<div class="notice calm">${ico('dl')}<div>Модели <b>${esc(name)}</b> ещё нет на компьютере.`
-      + (t && t.state === 'running' ? '' : `<div class="acts"><button class="btn primary" data-pull="${esc(name)}">${ico('dl')}Скачать ${esc(name)}</button><button class="btn" data-go="settings">Другие модели</button></div>`)
+    const t = taskFor('pull:' + S.chat.model);
+    return `<div class="notice calm">${ico('dl')}<div>Модели <b>${esc(S.chat.model)}</b> ещё нет на компьютере.`
+      + (t && t.state === 'running' ? '' : `<div class="acts"><button class="btn primary" data-pull="${esc(S.chat.model)}">${ico('dl')}Скачать ${esc(S.chat.model)}</button><button class="btn" data-go="models">Другие модели</button></div>`)
       + taskHtml(t) + `</div></div>`;
   }
   if (!m.vision) return `<div class="notice">${ico('eye-off')}<div>${esc(m.name)} не видит картинки — для критики скриншотов выберите модель со зрением.</div></div>`;
   return '';
 }
-function renderNotice() { if (S.chat) $('#notice').innerHTML = noticeHtml(); }
 
 /* ---------- сообщения ---------- */
 function imageBody(m, i, last) {
@@ -550,30 +618,25 @@ function msgHtml(m, i, last) {
   if (m.stopped) inner += `<div class="acts-row"><span>Остановлено</span></div>`;
   if (!live && m.kind !== 'image' && m.content && !m.error) {
     inner += `<div class="acts-row"><button data-act="copy" data-m="${i}">${ico('copy')}Копировать</button>`
-      + (m.saved ? `<span class="done">${ico('check')} В обучении</span>` : `<button data-act="train" data-m="${i}">${ico('book')}В обучение</button>`) + `</div>`;
+      + (m.saved ? `<span class="done">${ico('check')}В обучении</span>` : `<button data-act="train" data-m="${i}">${ico('book')}В обучение</button>`) + `</div>`;
   }
   return `<div class="msg ai"><div class="body">${inner}</div></div>`;
 }
-const EMPTY = {
-  chat: ['Что разберём?', 'Приложите скриншот для критики или опишите, что сверстать.',
-    [['eye', 'Разбери скриншот: что мешает читать и как исправить'], ['code', 'Сверстай первый экран сайта кофейни в Таллинне'], ['code', 'Сверстай страницу тарифов для студии дизайна: три плана']]],
-  image: ['Что нарисуем?', 'Опишите сцену, свет и стиль. По-русски можно — Дизайнер переведёт описание для модели.',
-    [['img', 'Керамическая чашка кофе в мягком утреннем свете, льняная скатерть, предметная съёмка'], ['img', 'Абстрактные бумажные волны в шалфейных и песочных тонах, фон для сайта'], ['img', 'Натюрморт: зелёная бутылка и сухие цветы, студийный свет']]],
-};
+function setMode() {
+  const home = S.view === 'chat' && !S.chat.messages.length;
+  document.body.classList.toggle('home', home);
+  document.body.classList.toggle('talk', S.view === 'chat' && !home);
+}
 function renderMsgs(keepScroll) {
   const c = S.chat, sc = $('#scroll'), atBottom = sc.scrollHeight - sc.scrollTop - sc.clientHeight < 80;
-  renderNotice();
-  if (!c.messages.length) {
-    const e = EMPTY[isImg() ? 'image' : 'chat'];
-    $('#msgs').innerHTML = `<div class="empty"><h1>${e[0]}</h1><p>${e[1]}</p>${e[2].map(x => `<button class="ex" data-fill="${esc(x[1])}">${ico(x[0])}${esc(x[1])}</button>`).join('')}</div>`;
-  } else {
-    $('#msgs').innerHTML = c.messages.map((m, i) => msgHtml(m, i, i === c.messages.length - 1)).join('');
-  }
-  stickImages(!keepScroll || atBottom);
+  setMode();
+  $('#notice').innerHTML = noticeHtml();
+  $('#msgs').innerHTML = c.messages.map((m, i) => msgHtml(m, i, i === c.messages.length - 1)).join('');
+  stick(!keepScroll || atBottom);
 }
-function stickImages(stick) {
+function stick(on) {
   const sc = $('#scroll');
-  if (!stick) return;
+  if (!on) return;
   sc.scrollTop = sc.scrollHeight;
   $('#msgs').querySelectorAll('img').forEach(im => !im.complete && im.addEventListener('load', () => { sc.scrollTop = sc.scrollHeight; }, {once: true}));
 }
@@ -581,57 +644,118 @@ function updateLast() {
   const c = S.chat, i = c.messages.length - 1, el = $('#msgs').lastElementChild;
   const sc = $('#scroll'), atBottom = sc.scrollHeight - sc.scrollTop - sc.clientHeight < 80;
   if (el && el.classList.contains('msg')) el.outerHTML = msgHtml(c.messages[i], i, true);
-  stickImages(atBottom);
+  stick(atBottom);
 }
-function renderComposer() {
-  const b = $('#send'); if (!b) return;
-  b.className = 'send' + (S.busy ? ' stop' : '');
-  b.innerHTML = ico(S.busy ? 'stop' : 'up');
-  b.title = S.busy ? 'Остановить' : 'Отправить';
-  b.disabled = !S.busy && !$('#input').value.trim() && !S.pending.length;
-  $('#pending').hidden = !S.pending.length;
-  $('#pending').innerHTML = S.pending.map((n, i) => `<div><img src="/files/${n}"><button data-unpin="${i}">${ico('x')}</button></div>`).join('');
-  $('#critique').disabled = S.busy;
+/* поле «перелетает» из центра вниз, когда начинается разговор */
+function flip(fn) {
+  const el = $('#dockIn'), a = el.getBoundingClientRect();
+  fn();
+  const b = el.getBoundingClientRect(), dy = a.top - b.top;
+  if (Math.abs(dy) > 4 && !matchMedia('(prefers-reduced-motion: reduce)').matches)
+    el.animate([{transform: `translateY(${dy}px)`}, {transform: 'none'}], {duration: 560, easing: 'cubic-bezier(.2,.8,.2,1)'});
 }
-function renderChat() { renderTop(); renderSide(); renderMsgs(); }
 
 /* ---------- предпросмотр ---------- */
 function openPreview(html) {
   S.preview = html;
   document.body.classList.add('has-preview');
-  // метка в конце заставляет iframe перезагрузиться, даже если код тот же
   $('#frame').srcdoc = html + `\n<!-- silm ${Date.now()} -->`;
   fitPreview();
 }
 function closePreview() { S.preview = null; document.body.classList.remove('has-preview'); }
 function fitPreview() {
-  // экран как у живого человека: 1440×900 на ПК, 390×844 на телефоне — вписан в окно целиком
-  const st = $('#stage'), f = $('#frame'), [w, h] = S.vp === 'desktop' ? [1440, 900] : [390, 844], pad = 20;
+  const st = $('#stage'), f = $('#frame'), [w, h] = S.vp === 'desktop' ? [1440, 900] : [390, 844], pad = 22;
   const k = Math.min(1, (st.clientWidth - pad * 2) / w, (st.clientHeight - pad * 2) / h);
-  f.style.width = w + 'px'; f.style.height = h + 'px';
-  f.style.transform = `scale(${k})`;
+  f.style.width = w + 'px'; f.style.height = h + 'px'; f.style.transform = `scale(${k})`;
   f.style.left = Math.max(pad, (st.clientWidth - w * k) / 2) + 'px';
   f.style.top = Math.max(pad, (st.clientHeight - h * k) / 2) + 'px';
   document.querySelectorAll('[data-vp]').forEach(b => b.classList.toggle('on', b.dataset.vp === S.vp));
 }
 new ResizeObserver(() => S.preview && fitPreview()).observe($('#stage'));
 
-/* ---------- настройки ---------- */
-function renderSettings() { renderSettingsDyn(); renderRules(); }
-function renderSettingsDyn() {
-  const st = S.st, o = st.ollama, set = st.settings;
-  // Дизайнер
-  let h = `<h2>${ico('eye')}Дизайнер</h2><p class="lead">Языковая модель со зрением: разбирает скриншоты и верстает. Работает через Ollama на вашей видеокарте.</p>`;
-  h += `<div class="row">${ico('chip', o.running ? '' : 'off')}<div class="what"><b>Ollama</b><p>${o.running ? `работает · версия ${esc(o.version)}` : o.installed ? 'установлена, запускаю…' : 'не установлена — без неё Дизайнер не работает'}</p></div>`
+/* ---------- страницы ---------- */
+function go(view) {
+  S.menu = null;
+  if (view === 'chat') {
+    S.view = 'chat'; document.body.classList.remove('in-page');
+    if (!isImg()) S.chat.model = pickModel(S.chat.model);
+    renderChat();
+  } else {
+    S.view = view; S.edit = null; S.confirm = null;
+    if (view !== 'projects') S.proj = null;
+    document.body.classList.add('in-page'); document.body.classList.remove('home', 'talk');
+    renderPage(); renderSide();
+  }
+  schedule(0);
+}
+function renderPage() {
+  if (S.view === 'projects') return renderProjects();
+  if (S.view === 'skills') return renderSkills();
+  if (S.view === 'models') return renderModels();
+}
+function renderProjects() {
+  const col = $('#pageCol');
+  if (S.proj) {
+    const p = project(S.proj);
+    if (!p) { S.proj = null; return renderProjects(); }
+    const list = chatsIn(p.id), conf = S.confirm === 'proj:' + p.id;
+    col.innerHTML = `<button class="back" data-go="projects">${ico('left')}Все проекты</button>`
+      + `<div class="p-top"><input class="name-in" id="projName" value="${esc(p.name)}" spellcheck="false" aria-label="Название проекта">`
+      + `<button class="btn quiet ${conf ? 'danger' : ''}" data-del-project="${p.id}">${ico('trash')}${conf ? 'Точно удалить? Чаты останутся' : 'Удалить'}</button></div>`
+      + `<div class="sec"><h2>${ico('doc')}Правила проекта</h2><p class="lead">Бренд, цвета, шрифты, тон, что нельзя делать. Дизайнер читает их в каждом чате проекта — они важнее общих правил.</p>`
+      + `<div class="edit"><textarea class="field" id="projBrief" spellcheck="false" placeholder="Например: тёмная тема #0F1115, акцент #7CFFB2, шрифт Inter, аватарки только круглые, без таблеток в кнопках…">${esc(p.brief)}</textarea>`
+      + `<div class="acts"><button class="btn primary" data-save-project="${p.id}">${ico('check')}Сохранить</button></div></div></div>`
+      + `<div class="sec"><div class="p-top" style="margin:0"><h2 style="flex:1">${ico('chat')}Чаты проекта</h2><button class="btn" data-new-in="${p.id}">${ico('plus')}Новый чат в проекте</button></div>`
+      + (list.length ? list.map(c => `<div class="row click" data-chat="${c.id}">${ico('chat')}<div class="what"><b>${esc(c.title)}</b></div><div class="acts">${ico('right')}</div></div>`).join('')
+        : `<p class="lead" style="margin-top:10px">Пока нет. Начните чат в проекте — или выберите проект под полем ввода в любом чате.</p>`) + `</div>`;
+    return;
+  }
+  col.innerHTML = `<div class="p-top"><h1>Проекты</h1><button class="btn primary" data-new-project>${ico('plus')}Новый проект</button></div>`
+    + `<p class="lead">У каждого проекта свои правила: бренд, цвета, шрифты, тон. Дизайнер учитывает их во всех чатах проекта, и не нужно повторять одно и то же.</p>`
+    + (S.projects.length ? S.projects.map(p => { const n = chatsIn(p.id).length; return `<div class="row click" data-open-project="${p.id}">${ico('folder')}<div class="what"><b>${esc(p.name)}</b>`
+      + `<p class="clip">${esc((p.brief || '').trim().split('\n')[0] || 'Правила не заполнены')}</p></div><div class="acts"><span class="facts"><span>${ico('chat')}${n} ${plural(n, 'чат', 'чата', 'чатов')}</span></span>${ico('right')}</div></div>`; }).join('')
+      : `<div class="row">${ico('folder')}<div class="what"><b>Пока ни одного</b><p>Например: «Lobby» — тёмная тема и круглые аватарки, «Bolt» — их зелёный и шрифт.</p></div><div></div></div>`);
+}
+function skillRow(s, builtin) {
+  const editing = S.edit === s.id, P = S.prompts;
+  const text = builtin ? P[s.id].text : s.text, custom = builtin ? P[s.id].custom : false;
+  let h = `<div class="row">${ico(builtin ? s.icon : 'wand')}<div class="what"><b>${esc(s.name)}</b>`
+    + (builtin ? `${custom ? ` <span class="tag">${ico('check')}свои правила</span>` : ''}<p>${esc(s.note)}</p>`
+      : `<p class="clip">${esc((s.text || '').trim().split('\n')[0] || 'Правила не заполнены')}</p>`) + `</div><div class="acts">`;
+  if (!builtin) h += `<button class="btn quiet" data-skill-default="${s.id}" title="Включать в каждом новом чате"><span class="box2 ${s.default ? 'on' : ''}">${ico('check')}</span>В новых чатах</button>`;
+  if (!editing) h += `<button class="btn quiet" data-edit="${s.id}">${ico('pen')}Изменить</button>`;
+  h += `</div>`;
+  if (editing) {
+    h += `<div class="edit">${builtin ? '' : `<input class="field" id="skName" value="${esc(s.name)}" placeholder="Название навыка" spellcheck="false">`}`
+      + `<textarea class="field ${builtin && s.short ? 'short' : ''}" id="skText" spellcheck="false" placeholder="Например: баннеры для Instagram — 1080×1350, один крупный объект, текст не длиннее 7 слов, логотип внизу справа.">${esc(text)}</textarea>`
+      + (builtin && s.hint ? `<p class="note">${s.hint}</p>` : '')
+      + `<div class="acts"><button class="btn primary" data-save-skill="${s.id}">${ico('check')}Сохранить</button><button class="btn quiet" data-edit="">Отмена</button>`
+      + (builtin && custom ? `<button class="btn quiet" data-reset-skill="${s.id}">Вернуть исходные</button>` : '')
+      + (!builtin ? `<span class="grow"></span><button class="btn quiet ${S.confirm === 'skill:' + s.id ? 'danger' : ''}" data-del-skill="${s.id}">${ico('trash')}${S.confirm === 'skill:' + s.id ? 'Точно удалить?' : 'Удалить'}</button>` : '') + `</div></div>`;
+  }
+  return h + `</div>`;
+}
+function renderSkills() {
+  $('#pageCol').innerHTML = `<div class="p-top"><h1>Навыки</h1><button class="btn primary" data-new-skill>${ico('plus')}Новый навык</button></div>`
+    + `<p class="lead">Навык — набор правил, который Дизайнер читает перед ответом. Встроенные работают всегда, свои включаются в нужном чате: «Навыки» под полем ввода.</p>`
+    + `<div class="sub">Встроенные</div>` + BUILTIN.map(s => skillRow(s, true)).join('')
+    + `<div class="sub">Свои</div>` + (S.skills.length ? S.skills.map(s => skillRow(s, false)).join('')
+      : `<div class="row">${ico('wand')}<div class="what"><b>Пока ни одного</b><p>Например: «Баннеры для Instagram», «Лендинги с 3D», «Тексты для кнопок».</p></div><div></div></div>`);
+}
+function renderModels() {
+  const st = S.st, o = st.ollama, set = st.settings, im = st.images, eng = im.engine, te = taskFor('engine');
+  let h = `<div class="p-top"><h1>Модели</h1></div><p class="lead">Всё работает на вашей видеокарте, без интернета и облака. Модели скачиваются один раз; скачивание можно остановить — оно продолжится с того же места.</p>`;
+  h += `<div class="sec"><h2>${ico('eye')}Дизайнер</h2><p class="lead">Языковая модель со зрением: разбирает скриншоты и верстает. Работает через Ollama.</p>`;
+  h += `<div class="row">${ico('chip', o.running ? 'ok' : 'off')}<div class="what"><b>Ollama</b><p>${o.running ? `работает · версия ${esc(o.version)}` : o.installed ? 'установлена, запускаю…' : 'не установлена — без неё Дизайнер не работает'}</p></div>`
     + `<div class="acts">${o.installed ? (o.running ? '' : `<button class="btn" data-ollama-start>${ico('play')}Запустить</button>`) : `<button class="btn primary" data-url="https://ollama.com/download">${ico('ext')}Скачать Ollama</button>`}</div></div>`;
   if (o.running) {
-    h += `<div class="sub">Модели на компьютере</div>`;
+    h += `<div class="sub">На компьютере</div>`;
     if (!o.models.length) h += `<div class="row">${ico('disk', 'off')}<div class="what"><p>Пока ни одной — скачайте модель ниже.</p></div><div></div></div>`;
     for (const m of o.models) {
       const main = m.name === set.designer_model, conf = S.confirm === 'del:' + m.name;
-      h += `<div class="row">${ico(main ? 'check' : 'eye', main ? '' : 'muted')}<div class="what"><b>${esc(m.name)}</b>${main ? ' <span class="tag">основная</span>' : ''}<div class="facts">${modelFacts(m)}</div></div>`
+      h += `<div class="row">${ico(main ? 'check' : 'eye', main ? 'ok' : '')}<div class="what"><b>${esc(m.name)}</b>${main ? ' <span class="tag">основная</span>' : ''}<div class="facts">${modelFacts(m)}</div></div>`
         + `<div class="acts">${main ? '' : `<button class="btn quiet" data-main-model="${esc(m.name)}">Сделать основной</button>`}`
-        + `<button class="btn quiet ${conf ? 'danger' : ''}" data-ollama-del="${esc(m.name)}">${ico('trash')}${conf ? 'Точно удалить?' : ''}</button></div></div>`;
+        + `<button class="btn quiet ${conf ? 'danger' : ''}" data-ollama-del="${esc(m.name)}" title="Удалить модель">${ico('trash')}${conf ? 'Точно удалить?' : ''}</button></div></div>`;
     }
     const missing = o.recommended.filter(r => !o.models.some(m => m.name === r.name));
     const extra = tasksList().filter(t => t.kind === 'pull' && !o.recommended.some(r => 'pull:' + r.name === t.key));
@@ -641,57 +765,39 @@ function renderSettingsDyn() {
       h += `<div class="row">${ico('dl')}<div class="what"><b>${esc(r.name)}</b><p>${esc(r.note)}</p></div><div class="acts">${run ? '' : `<button class="btn" data-pull="${esc(r.name)}">${ico('dl')}Скачать</button>`}</div>${taskHtml(t)}</div>`;
     }
     for (const t of extra) h += `<div class="row">${ico('dl')}<div class="what"><b>${esc(t.title)}</b></div><div></div>${taskHtml(t)}</div>`;
+    h += `<form class="pull" id="pullForm"><input class="field" id="pullName" placeholder="Другая модель с ollama.com/library, например gemma4:12b" autocomplete="off" spellcheck="false"><button class="btn" type="submit">${ico('dl')}Скачать</button></form>`;
   }
-  $('#sDesignerDyn').innerHTML = h;
-  $('#sDesigner .opts').innerHTML = optHtml('think', 'Размышлять перед ответом', 'Модель сначала думает, потом отвечает: дольше, но точнее. Работает у моделей со значком «размышляет».');
-  $('#sDesigner .pull').hidden = !o.running;
-  // Картинки
-  const im = st.images, eng = im.engine, te = taskFor('engine');
-  let g = `<h2>${ico('img')}Картинки</h2><p class="lead">Движок stable-diffusion.cpp рисует на видеокарте. Каждая картинка — отдельный запуск, после него видеопамять свободна для Дизайнера.</p>`;
+  h += optHtml('think', 'Размышлять перед ответом', 'Модель сначала думает, потом отвечает: дольше, но точнее. Работает у моделей со значком «размышляет».') + `</div>`;
   const engRun = te && te.state === 'running';
-  g += `<div class="row">${ico('chip', eng.installed ? '' : 'off')}<div class="what"><b>Движок картинок</b><p>${eng.installed ? (eng.outdated ? 'установлена старая версия' : 'установлен') : `не установлен · ≈ ${size(eng.size)}`}</p>`
+  h += `<div class="sec"><h2>${ico('img')}Картинки</h2><p class="lead">Движок stable-diffusion.cpp рисует на видеокарте. Каждая картинка — отдельный запуск, после него видеопамять свободна для Дизайнера.</p>`;
+  h += `<div class="row">${ico('chip', eng.installed ? 'ok' : 'off')}<div class="what"><b>Движок картинок</b><p>${eng.installed ? (eng.outdated ? 'установлена старая версия' : 'установлен') : `не установлен · ≈ ${size(eng.size)}`}</p>`
     + (eng.installed ? `<div class="facts">${eng.gpu ? `<span>${ico('chip')}${esc(eng.gpu)}</span>` : `<span class="no">${ico('warn')}видеокарта не найдена — рисование будет на процессоре</span>`}</div>` : '') + `</div>`
     + `<div class="acts">${engRun ? '' : !eng.installed ? `<button class="btn primary" data-task='{"kind":"engine"}'>${ico('dl')}Установить</button>` : eng.outdated ? `<button class="btn" data-task='{"kind":"engine"}'>${ico('dl')}Обновить</button>` : ''}</div>${taskHtml(te)}</div>`;
-  g += `<div class="sub">Модели</div>`;
+  h += `<div class="sub">Модели</div>`;
   for (const m of im.models) {
     const t = m.custom ? null : taskFor('image:' + m.id), run = t && t.state === 'running', main = m.id === set.image_model;
-    g += `<div class="row">${ico(m.installed ? (main ? 'check' : 'img') : 'dl', m.installed ? '' : 'muted')}<div class="what"><b>${esc(m.title)}</b>${main && m.installed ? ' <span class="tag">основная</span>' : ''}<p>${esc(m.note)}</p><div class="facts"><span>${ico('disk')}${size(m.size)}</span></div></div>`
+    h += `<div class="row">${ico(m.installed ? (main ? 'check' : 'img') : 'dl', m.installed && main ? 'ok' : '')}<div class="what"><b>${esc(m.title)}</b>${main && m.installed ? ' <span class="tag">основная</span>' : ''}<p>${esc(m.note)}</p><div class="facts"><span>${ico('disk')}${size(m.size)}</span></div></div>`
       + `<div class="acts">${m.installed ? (main ? '' : `<button class="btn quiet" data-main-image="${esc(m.id)}">Сделать основной</button>`) : run ? '' : `<button class="btn" data-task='${JSON.stringify({kind: 'image_model', id: m.id})}'>${ico('dl')}Скачать</button>`}</div>${taskHtml(t)}</div>`;
   }
-  g += `<div class="row">${ico('folder')}<div class="what"><b>Свои модели</b><p>Файл SDXL в формате .safetensors положите в папку моделей — он появится в списке. Позже здесь будет и ваша дообученная модель.</p></div><div class="acts"><button class="btn quiet" data-folder="models">${ico('folder')}Открыть папку</button></div></div>`;
-  $('#sImagesDyn').innerHTML = g;
-  $('#sImages .opts').innerHTML = optHtml('translate', 'Переводить русские описания', 'Модель картинок понимает английский. Дизайнер переведёт описание и сразу освободит видеопамять.');
-  // Обучение и о программе
-  $('#sTrain').innerHTML = `<h2>${ico('book')}Обучение</h2><p class="lead">Кнопка «В обучение» под ответом Дизайнера сохраняет пример: ваш запрос, скриншот и правильный ответ — его можно поправить перед сохранением. Из этих примеров дообучим модель на ваш вкус.</p>`
-    + `<div class="row">${ico('doc')}<div class="what"><b>Сохранено примеров: ${st.dataset}</b><p>${st.dataset >= 300 ? 'Хватит для первого дообучения.' : `Для первого дообучения нужно 300–500 — осталось ${Math.max(0, 300 - st.dataset)}.`}</p></div><div class="acts"><button class="btn quiet" data-folder="dataset">${ico('folder')}Открыть папку</button></div></div>`;
-  $('#sAbout').innerHTML = `<h2>${ico('gear')}О программе</h2>`
-    + `<div class="row">${ico('eye')}<div class="what"><b>Silm ${esc(st.version)}</b><p>Новые версии собираются на GitHub.</p></div><div class="acts"><button class="btn quiet" data-url="https://github.com/${esc(st.repo)}/releases">${ico('ext')}Версии</button></div></div>`
-    + `<div class="row">${ico('folder')}<div class="what"><b>Папка данных</b><p class="path">${esc(st.home)}</p><p>Чаты, модели, движок, примеры для обучения и журнал silm.log.</p></div><div class="acts"><button class="btn quiet" data-folder="home">${ico('folder')}Открыть</button></div></div>`
-    + `<div class="row">${ico(st.browser ? 'globe' : 'warn', st.browser ? '' : 'off')}<div class="what"><b>Браузер для снимков</b><p class="path">${esc(st.browser || 'не найден — для «Проверить и исправить» нужен Edge или Chrome')}</p></div><div></div></div>`;
+  h += `<div class="row">${ico('folder')}<div class="what"><b>Свои модели</b><p>Файл SDXL в формате .safetensors положите в папку моделей — он появится в списке. Позже здесь будет и ваша дообученная модель.</p></div><div class="acts"><button class="btn quiet" data-folder="models">${ico('folder')}Открыть папку</button></div></div>`;
+  h += optHtml('translate', 'Переводить русские описания', 'Модель картинок понимает английский. Дизайнер переведёт описание и сразу освободит видеопамять.') + `</div>`;
+  h += `<div class="sec"><h2>${ico('book')}Обучение</h2><p class="lead">«В обучение» под ответом Дизайнера сохраняет пример: запрос, скриншот и правильный ответ — его можно поправить. Из этих примеров дообучим модель на ваш вкус.</p>`
+    + `<div class="row">${ico('doc')}<div class="what"><b>Сохранено примеров: ${st.dataset}</b><p>${st.dataset >= 300 ? 'Хватит для первого дообучения.' : `Для первого дообучения нужно 300–500 — осталось ${Math.max(0, 300 - st.dataset)}.`}</p></div><div class="acts"><button class="btn quiet" data-folder="dataset">${ico('folder')}Открыть папку</button></div></div></div>`;
+  h += `<div class="sec"><h2>${ico('gear')}О программе</h2>`
+    + `<div class="row">${ico('eye')}<div class="what"><b>SilmAI ${esc(st.version)}</b><p>Новые версии собираются на GitHub.</p></div><div class="acts"><button class="btn quiet" data-url="https://github.com/${esc(st.repo)}/releases">${ico('ext')}Версии</button></div></div>`
+    + `<div class="row">${ico('folder')}<div class="what"><b>Папка данных</b><p class="path">${esc(st.home)}</p><p>Чаты, проекты, навыки, модели, движок, примеры для обучения и журнал silm.log.</p></div><div class="acts"><button class="btn quiet" data-folder="home">${ico('folder')}Открыть</button></div></div>`
+    + `<div class="row">${ico(st.browser ? 'globe' : 'warn', st.browser ? '' : 'off')}<div class="what"><b>Браузер для снимков</b><p class="path">${esc(st.browser || 'не найден — для «Проверить и исправить» нужен Edge или Chrome')}</p></div><div></div></div></div>`;
+  const keep = document.activeElement && document.activeElement.id === 'pullName' ? $('#pullName').value : null;
+  $('#pageCol').innerHTML = h;
+  const f = $('#pullForm');
+  if (f) {
+    if (keep !== null) { $('#pullName').value = keep; $('#pullName').focus(); }
+    f.onsubmit = e => { e.preventDefault(); const n = $('#pullName').value.trim(); if (n) { startTask({kind: 'pull', name: n}); $('#pullName').value = ''; } };
+  }
 }
 function optHtml(key, title, note) {
   const on = !!S.st.settings[key];
-  return `<button class="opt ${on ? 'on' : ''}" data-setting="${key}"><span class="box2">${ico('check')}</span><span><b>${title}</b><p>${note}</p></span></button>`;
-}
-function renderRules() {
-  const P = S.prompts, f = n => S.folds.has(n);
-  const field = (n, cls = '') => `<div class="prompt-edit"><textarea class="${cls}" id="p-${n}" spellcheck="false">${esc(P[n].text)}</textarea>`
-    + `<div class="acts"><button class="btn primary" data-psave="${n}">${ico('check')}Сохранить</button>`
-    + (P[n].custom ? `<button class="btn quiet" data-preset="${n}">Вернуть исходные</button><span class="tag">${ico('check')}свои правила</span>` : '') + `</div></div>`;
-  $('#sRules').innerHTML = `<h2>${ico('doc')}Правила Дизайнера</h2><p class="lead">Характер и вкус Дизайнера: он читает эти правила перед каждым ответом. Меняйте смело — это быстрее и дешевле любого обучения.</p>`
-    + field('designer')
-    + `<button class="fold ${f('critique') ? 'open' : ''}" data-fold="critique">${ico('right', 'chev')}Текст для «Проверить и исправить»</button>` + (f('critique') ? field('critique', 'short') : '')
-    + `<button class="fold ${f('image') ? 'open' : ''}" data-fold="image">${ico('right', 'chev')}Как переводить описания картинок</button>` + (f('image') ? field('image', 'short') : '');
-}
-function openSettings() {
-  S.view = 'settings'; $('#menu').hidden = true;
-  document.body.classList.add('in-settings');
-  renderSettings(); renderSide(); schedule(0);
-}
-function closeSettings() {
-  S.view = 'chat'; document.body.classList.remove('in-settings');
-  if (S.chat && !isImg()) S.chat.model = pickModel(S.chat.model);
-  renderChat(); schedule();
+  return `<button class="opt ${on ? 'on' : ''}" data-setting="${key}"><span class="box2">${ico('check')}</span><span><b style="font-weight:500">${title}</b><p>${note}</p></span></button>`;
 }
 
 /* ---------- опрос состояния ---------- */
@@ -699,15 +805,16 @@ let pollTimer = null;
 async function refresh() {
   try { S.st = await get('/api/state'); } catch { return; }
   renderSide();
-  if (S.view === 'settings') renderSettingsDyn();
-  else if (S.chat) {
-    renderTop(); renderNotice();
-    if (!S.busy && !isImg() && !minfo(S.chat.model) && models().length && !S.chat.messages.length) { S.chat.model = pickModel(S.chat.model); renderTop(); renderNotice(); }
+  if (S.view === 'models') renderModels();
+  else if (S.view === 'chat' && S.chat) {
+    if (!S.busy && !isImg() && !minfo(S.chat.model) && models().length && !S.chat.messages.length) S.chat.model = pickModel(S.chat.model);
+    if (!S.menu) renderUnder();
+    $('#notice').innerHTML = noticeHtml();
   }
 }
 function schedule(now) {
   clearTimeout(pollTimer);
-  const fast = S.view === 'settings' || anyRunning() || (S.st && S.st.ollama.installed && !S.st.ollama.running);
+  const fast = S.view === 'models' || anyRunning() || (S.st && S.st.ollama.installed && !S.st.ollama.running);
   pollTimer = setTimeout(async () => { await refresh(); schedule(); }, now === 0 ? 0 : fast ? 1200 : 8000);
 }
 async function startTask(body) {
@@ -715,21 +822,27 @@ async function startTask(body) {
   if (r.error) return toast(r.error);
   await refresh(); schedule();
 }
+async function loadLists() {
+  [S.chats, S.projects, S.skills] = await Promise.all([get('/api/chats'), get('/api/projects'), get('/api/skills')]);
+}
 
 /* ---------- чаты ---------- */
-function newChat() {
+function renderChat() { renderSide(); renderUnder(); renderMsgs(); }
+function newChat(projectId = null) {
   const want = S.chat ? S.chat.model : S.st.settings.designer_model;
-  S.chat = {id: uid(), title: '', model: pickModel(want), messages: []};
-  S.pending = []; S.think.clear(); closePreview();
-  if (S.view === 'settings') { S.view = 'chat'; document.body.classList.remove('in-settings'); }
+  S.chat = {id: uid(), title: '', model: pickModel(want), messages: [], project: projectId, skills: S.skills.filter(s => s.default).map(s => s.id)};
+  S.pending = []; S.think.clear(); S.menu = null; closePreview();
+  S.view = 'chat'; document.body.classList.remove('in-page');
   renderChat(); $('#input').focus();
 }
 async function openChat(id) {
   if (S.busy) return;
   const c = await get('/api/chats/' + id);
   if (c.error) return;
-  c.model = pickModel(c.model); S.chat = c; S.pending = []; S.think.clear(); closePreview();
-  if (S.view === 'settings') { S.view = 'chat'; document.body.classList.remove('in-settings'); }
+  c.model = pickModel(c.model); c.skills = c.skills || []; c.project = c.project || null;
+  const li = [...c.messages].reverse().find(m => m.kind === 'image' && m.ratio); if (li) S.ratio = li.ratio;
+  S.chat = c; S.pending = []; S.think.clear(); S.menu = null; closePreview();
+  S.view = 'chat'; document.body.classList.remove('in-page');
   renderChat();
   const a = [...c.messages].reverse().find(m => m.role === 'assistant' && m.kind !== 'image');
   const html = a && lastHtml(a.content || ''); if (html) openPreview(html);
@@ -749,7 +862,10 @@ async function readStream(r, fn) {
     while ((i = buf.indexOf('\n')) >= 0) { const ln = buf.slice(0, i); buf = buf.slice(i + 1); if (ln.trim()) fn(JSON.parse(ln)); }
   }
 }
-function begin(status) { S.busy = true; S.status = status; S.prog = null; S.abort = new AbortController(); renderMsgs(); renderComposer(); }
+function begin(status) {
+  S.busy = true; S.status = status; S.prog = null; S.abort = new AbortController(); S.menu = null;
+  flip(() => renderMsgs()); renderUnder();
+}
 function end() { S.busy = false; S.status = ''; S.prog = null; renderComposer(); }
 async function sendChat(text, images = [], extra = {}) {
   const c = S.chat;
@@ -759,7 +875,8 @@ async function sendChat(text, images = [], extra = {}) {
   c.messages.push(a);
   begin('Загружаю модель…');
   try {
-    const r = await api('/api/chat', {method: 'POST', signal: S.abort.signal, body: JSON.stringify({model: c.model, messages: c.messages.slice(0, -1)})});
+    const r = await api('/api/chat', {method: 'POST', signal: S.abort.signal,
+      body: JSON.stringify({model: c.model, messages: c.messages.slice(0, -1), project: c.project, skills: c.skills})});
     if (!r.ok) throw new Error((await r.json()).error || r.statusText);
     await readStream(r, p => {
       if (p.t === 'text') { a.content += p.d; S.status = ''; }
@@ -798,7 +915,7 @@ async function sendImage(text, opts = {}) {
 }
 async function critique() {
   if (S.busy || !S.preview) return;
-  if (isImg()) { S.chat.model = pickModel(S.st.settings.designer_model); renderTop(); }
+  if (isImg()) { S.chat.model = pickModel(S.st.settings.designer_model); renderUnder(); }
   const mobile = S.vp === 'mobile', width = mobile ? 390 : 1440;
   const btn = $('#critique'), label = btn.querySelector('span');
   btn.disabled = true; label.textContent = 'Делаю снимок…';
@@ -831,14 +948,15 @@ function openTrain(i) {
   const ov = document.createElement('div');
   ov.className = 'overlay';
   ov.innerHTML = `<div class="dlg"><div class="dlg-head"><h3>В обучение</h3><p>Так Дизайнер должен отвечать на этот запрос. Поправьте ответ — модель научится именно на вашем варианте.</p></div>`
-    + `<div class="dlg-body"><div class="dlg-req">${thumbs}<span>${esc(u.content || '')}</span></div><textarea id="trainText" spellcheck="false">${esc(a.content)}</textarea></div>`
-    + `<div class="dlg-foot"><span class="grow">Сохранятся запрос${(u.images || []).length ? ', скриншот' : ''} и этот ответ.</span><button class="btn" data-dlg="close">Отмена</button><button class="btn primary" data-dlg="save">${ico('book')}Сохранить пример</button></div></div>`;
+    + `<div class="dlg-body"><div class="dlg-req">${thumbs}<span>${esc(u.content || '')}</span></div><textarea class="field" id="trainText" spellcheck="false" style="min-height:300px">${esc(a.content)}</textarea></div>`
+    + `<div class="dlg-foot"><span class="grow">Сохранятся запрос${(u.images || []).length ? ', скриншот' : ''}${c.project ? ', правила проекта' : ''} и этот ответ.</span><button class="btn" data-dlg="close">Отмена</button><button class="btn primary" data-dlg="save">${ico('book')}Сохранить пример</button></div></div>`;
   ov.addEventListener('click', async e => {
     const b = e.target.closest('[data-dlg]');
     if (e.target === ov || (b && b.dataset.dlg === 'close')) return ov.remove();
     if (!b) return;
     const answer = ov.querySelector('#trainText').value.trim();
-    const r = await post('/api/dataset', {request: {text: u.content || '', images: u.images || []}, answer, model: a.model || c.model, edited: answer !== (a.content || '').trim()});
+    const r = await post('/api/dataset', {request: {text: u.content || '', images: u.images || []}, answer, model: a.model || c.model,
+      edited: answer !== (a.content || '').trim(), project: c.project, skills: c.skills});
     if (r.error) return toast(r.error);
     a.saved = true; ov.remove(); renderMsgs(true); save();
     if (S.st) S.st.dataset = r.count;
@@ -850,6 +968,7 @@ function openTrain(i) {
 
 /* ---------- мелочи ---------- */
 function toast(text) {
+  document.querySelector('.toast')?.remove();
   const t = document.createElement('div'); t.className = 'toast'; t.textContent = text;
   document.body.append(t); setTimeout(() => t.remove(), 3200);
 }
@@ -862,42 +981,52 @@ async function saveHtml() {
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([S.preview], {type: 'text/html'})); a.download = 'design.html'; a.click();
 }
 async function copy(text) { try { await navigator.clipboard.writeText(text); toast('Скопировано'); } catch { toast('Не получилось скопировать'); } }
+function confirmTwice(key, rerender) {
+  if (S.confirm === key) { S.confirm = null; return true; }
+  S.confirm = key; rerender();
+  setTimeout(() => { if (S.confirm === key) { S.confirm = null; rerender(); } }, 4000);
+  return false;
+}
 
 /* ---------- события ---------- */
-$('#new').onclick = () => !S.busy && newChat();
 $('#file').onchange = e => { addFiles(e.target.files); e.target.value = ''; };
-$('#input').oninput = e => { e.target.style.height = ''; e.target.style.height = Math.min(e.target.scrollHeight, 200) + 'px'; renderComposer(); };
+$('#input').oninput = e => { e.target.style.height = ''; e.target.style.height = Math.min(e.target.scrollHeight, 220) + 'px'; renderComposer(); };
 $('#input').onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); if (!S.busy) submit(); } };
 $('#input').onpaste = e => { const f = [...e.clipboardData.files]; if (f.length && !isImg()) { e.preventDefault(); addFiles(f); } };
-const box = $('#box');
-box.ondragover = e => { e.preventDefault(); box.classList.add('drag'); };
-box.ondragleave = () => box.classList.remove('drag');
-box.ondrop = e => { e.preventDefault(); box.classList.remove('drag'); if (!isImg()) addFiles(e.dataTransfer.files); };
+const pill = $('#pill');
+pill.ondragover = e => { e.preventDefault(); pill.classList.add('drag'); };
+pill.ondragleave = () => pill.classList.remove('drag');
+pill.ondrop = e => { e.preventDefault(); pill.classList.remove('drag'); if (!isImg()) addFiles(e.dataTransfer.files); };
 document.addEventListener('dragover', e => e.preventDefault());
 document.addEventListener('drop', e => e.preventDefault());
-$('#model').onclick = e => { e.stopPropagation(); $('#menu').hidden = !$('#menu').hidden; };
 $('#critique').onclick = critique;
 $('#closep').onclick = closePreview;
-document.addEventListener('keydown', e => { if (e.key === 'Escape') { document.querySelector('.zoom')?.remove(); $('#menu').hidden = true; } });
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Escape') return;
+  document.querySelector('.zoom')?.remove(); document.querySelector('.overlay')?.remove();
+  if (S.menu) { S.menu = null; renderUnder(); }
+});
 
 document.addEventListener('click', async e => {
-  if (!e.target.closest('#menu') && !e.target.closest('#model')) $('#menu').hidden = true;
-  const t = e.target.closest('[data-go],[data-model],[data-chat],[data-del],[data-fill],[data-act],[data-zoom],[data-unpin],[data-ratio],[data-vp],[data-setting],[data-task],[data-pull],[data-cancel],[data-url],[data-folder],[data-main-model],[data-main-image],[data-ollama-del],[data-ollama-start],[data-install-images],[data-psave],[data-preset],[data-fold],.zoom,#send,#attach');
+  const t = e.target.closest('[data-go],[data-menu],[data-model],[data-set-project],[data-toggle-skill],[data-chat],[data-del],[data-act],[data-zoom],[data-unpin],[data-ratio],[data-vp],[data-setting],[data-task],[data-pull],[data-cancel],[data-url],[data-folder],[data-main-model],[data-main-image],[data-ollama-del],[data-ollama-start],[data-install-images],[data-new-project],[data-open-project],[data-save-project],[data-del-project],[data-new-in],[data-new-skill],[data-edit],[data-save-skill],[data-reset-skill],[data-del-skill],[data-skill-default],.zoom,#send,#attach');
+  if (S.menu && !e.target.closest('.menu') && !(t && t.dataset.menu)) { S.menu = null; renderUnder(); }
   if (!t) return;
   const d = t.dataset;
   if (t.classList.contains('zoom')) return t.remove();
   if (t.id === 'send') return submit();
   if (t.id === 'attach') return $('#file').click();
-  if (d.go) return d.go === 'settings' ? openSettings() : closeSettings();
+  if (d.go) { if (d.go === 'new') return !S.busy && newChat(); return go(d.go); }
+  if (d.menu) { S.menu = S.menu === d.menu ? null : d.menu; return renderUnder(); }
   if (d.model !== undefined) {
     if (S.busy) return;
-    S.chat.model = d.model; $('#menu').hidden = true; S.pending = [];
-    if (d.model !== IMG && S.st.settings.designer_model !== d.model) { S.st.settings = await post('/api/settings', {designer_model: d.model}); }
-    renderTop(); renderMsgs(true); return;
+    S.chat.model = d.model; S.menu = null; S.pending = [];
+    if (d.model !== IMG && S.st.settings.designer_model !== d.model) S.st.settings = await post('/api/settings', {designer_model: d.model});
+    renderUnder(); renderMsgs(true); return;
   }
-  if (d.del) { e.stopPropagation(); if (S.busy) return; await post('/api/chats/' + d.del, undefined, 'DELETE'); S.chats = await get('/api/chats'); return d.del === S.chat.id ? newChat() : renderSide(); }
+  if (d.setProject !== undefined) { S.chat.project = d.setProject || null; S.menu = null; renderUnder(); renderSide(); return save(); }
+  if (d.toggleSkill) { const k = S.chat.skills || (S.chat.skills = []); const i = k.indexOf(d.toggleSkill); i < 0 ? k.push(d.toggleSkill) : k.splice(i, 1); renderUnder(); return save(); }
+  if (d.del) { e.stopPropagation(); if (S.busy) return; await post('/api/chats/' + d.del, undefined, 'DELETE'); S.chats = await get('/api/chats'); return d.del === S.chat.id ? newChat() : (renderSide(), S.view === 'projects' && renderProjects()); }
   if (d.chat) return openChat(d.chat);
-  if (d.fill) { $('#input').value = d.fill; $('#input').focus(); $('#input').oninput({target: $('#input')}); return; }
   if (d.act === 'code') { const pre = t.closest('.code').querySelector('pre'); pre.hidden = !pre.hidden; return; }
   if (d.act === 'preview') return openPreview(blocks(S.chat.messages[d.m].content)[d.b].body);
   if (d.act === 'think') { const i = +d.m; S.think.has(i) ? S.think.delete(i) : S.think.add(i); return renderMsgs(true); }
@@ -906,16 +1035,12 @@ document.addEventListener('click', async e => {
   if (d.act === 'train') return openTrain(+d.m);
   if (d.act === 'savepng') return saveFile(d.name);
   if (d.act === 'savehtml') return saveHtml();
-  if (d.act === 'again') { if (S.busy) return; const m = S.chat.messages[d.m]; S.ratio = m.ratio || S.ratio; renderTools(); return sendImage(m.src || '', {prompt_en: m.prompt}); }
+  if (d.act === 'again') { if (S.busy) return; const m = S.chat.messages[d.m]; S.ratio = m.ratio || S.ratio; renderUnder(); return sendImage(m.src || '', {prompt_en: m.prompt}); }
   if (d.zoom !== undefined) { const z = document.createElement('div'); z.className = 'zoom'; z.innerHTML = `<img src="${t.src}">`; document.body.append(z); return; }
   if (d.unpin) { S.pending.splice(+d.unpin, 1); return renderComposer(); }
-  if (d.ratio) { S.ratio = d.ratio; return renderTools(); }
+  if (d.ratio) { S.ratio = d.ratio; return renderUnder(); }
   if (d.vp) { S.vp = d.vp; return fitPreview(); }
-  if (d.setting) {
-    S.st.settings = await post('/api/settings', {[d.setting]: !S.st.settings[d.setting]});
-    if (S.view === 'settings') renderSettingsDyn(); else renderTools();
-    return;
-  }
+  if (d.setting) { S.st.settings = await post('/api/settings', {[d.setting]: !S.st.settings[d.setting]}); return S.view === 'models' ? renderModels() : renderUnder(); }
   if (d.task) return startTask(JSON.parse(d.task));
   if (d.pull) return startTask({kind: 'pull', name: d.pull});
   if (d.installImages !== undefined) {
@@ -927,28 +1052,46 @@ document.addEventListener('click', async e => {
   if (d.cancel) { await post(`/api/tasks/${d.cancel}/cancel`); return refresh(); }
   if (d.url) return post('/api/open', {url: d.url});
   if (d.folder) return post('/api/open', {folder: d.folder});
-  if (d.mainModel) { S.st.settings = await post('/api/settings', {designer_model: d.mainModel}); return renderSettingsDyn(); }
-  if (d.mainImage) { S.st.settings = await post('/api/settings', {image_model: d.mainImage}); return renderSettingsDyn(); }
+  if (d.mainModel) { S.st.settings = await post('/api/settings', {designer_model: d.mainModel}); return renderModels(); }
+  if (d.mainImage) { S.st.settings = await post('/api/settings', {image_model: d.mainImage}); return renderModels(); }
   if (d.ollamaStart !== undefined) { await post('/api/ollama/start'); return schedule(0); }
-  if (d.ollamaDel) {
-    if (S.confirm !== 'del:' + d.ollamaDel) { S.confirm = 'del:' + d.ollamaDel; renderSettingsDyn(); setTimeout(() => { if (S.confirm === 'del:' + d.ollamaDel) { S.confirm = null; S.view === 'settings' && renderSettingsDyn(); } }, 4000); return; }
-    S.confirm = null; const r = await post('/api/ollama/delete', {name: d.ollamaDel}); if (r.error) toast(r.error); return refresh();
+  if (d.ollamaDel) { if (!confirmTwice('del:' + d.ollamaDel, renderModels)) return; const r = await post('/api/ollama/delete', {name: d.ollamaDel}); if (r.error) toast(r.error); return refresh(); }
+  // проекты
+  if (d.newProject !== undefined) { const p = await post('/api/projects', {name: 'Новый проект'}); S.projects.unshift(p); S.proj = p.id; renderProjects(); const n = $('#projName'); n.focus(); n.select(); return; }
+  if (d.openProject) { S.proj = d.openProject; S.confirm = null; return renderProjects(); }
+  if (d.saveProject) {
+    const p = await post('/api/projects/' + d.saveProject, {name: $('#projName').value, brief: $('#projBrief').value}, 'PUT');
+    if (p.error) return toast(p.error);
+    S.projects = await get('/api/projects'); renderProjects(); renderSide(); return toast('Правила проекта сохранены — действуют со следующего ответа');
   }
-  if (d.psave) { S.prompts = await post('/api/prompts', {[d.psave]: $('#p-' + d.psave).value}); renderRules(); return toast('Правила сохранены — действуют со следующего ответа'); }
-  if (d.preset) { S.prompts = await post('/api/prompts', {[d.preset]: null}); renderRules(); return toast('Вернул исходные правила'); }
-  if (d.fold) { S.folds.has(d.fold) ? S.folds.delete(d.fold) : S.folds.add(d.fold); return renderRules(); }
+  if (d.delProject) {
+    if (!confirmTwice('proj:' + d.delProject, renderProjects)) return;
+    await post('/api/projects/' + d.delProject, undefined, 'DELETE');
+    if (S.chat && S.chat.project === d.delProject) S.chat.project = null;
+    S.proj = null; await loadLists(); renderProjects(); return renderSide();
+  }
+  if (d.newIn) return newChat(d.newIn);
+  // навыки
+  if (d.newSkill !== undefined) { const s = await post('/api/skills', {name: 'Новый навык'}); S.skills.push(s); S.edit = s.id; renderSkills(); const n = $('#skName'); n.focus(); n.select(); return; }
+  if (d.edit !== undefined) { S.edit = d.edit || null; S.confirm = null; renderSkills(); $('#skText')?.focus(); return; }
+  if (d.saveSkill) {
+    const id = d.saveSkill, text = $('#skText').value;
+    if (BUILTIN.some(b => b.id === id)) S.prompts = await post('/api/prompts', {[id]: text});
+    else { const s = await post('/api/skills/' + id, {name: $('#skName').value, text}, 'PUT'); if (s.error) return toast(s.error); S.skills = await get('/api/skills'); }
+    S.edit = null; renderSkills(); return toast('Навык сохранён — действует со следующего ответа');
+  }
+  if (d.resetSkill) { S.prompts = await post('/api/prompts', {[d.resetSkill]: null}); S.edit = null; renderSkills(); return toast('Вернул исходные правила'); }
+  if (d.delSkill) {
+    if (!confirmTwice('skill:' + d.delSkill, renderSkills)) return;
+    await post('/api/skills/' + d.delSkill, undefined, 'DELETE'); S.skills = await get('/api/skills'); S.edit = null; return renderSkills();
+  }
+  if (d.skillDefault) { const s = S.skills.find(x => x.id === d.skillDefault); await post('/api/skills/' + s.id, {default: !s.default}, 'PUT'); S.skills = await get('/api/skills'); return renderSkills(); }
 });
 
-function buildSettingsShell() {
-  $('#sDesigner').innerHTML = `<div id="sDesignerDyn"></div><form class="pull" id="pullForm"><input id="pullName" placeholder="Другая модель с ollama.com/library, например gemma4:12b" autocomplete="off" spellcheck="false"><button class="btn" type="submit">${ico('dl')}Скачать</button></form><div class="opts"></div>`;
-  $('#sImages').innerHTML = `<div id="sImagesDyn"></div><div class="opts"></div>`;
-  $('#pullForm').onsubmit = e => { e.preventDefault(); const n = $('#pullName').value.trim(); if (n) { startTask({kind: 'pull', name: n}); $('#pullName').value = ''; } };
-}
-
 (async () => {
-  [S.st, S.prompts, S.chats] = await Promise.all([get('/api/state'), get('/api/prompts'), get('/api/chats')]);
-  document.title = S.st.name; $('#brand').textContent = S.st.name; $('#ver').textContent = S.st.version;
-  buildSettingsShell();
+  [S.st, S.prompts] = await Promise.all([get('/api/state'), get('/api/prompts')]);
+  await loadLists();
+  document.title = S.st.name;
   newChat();
   schedule();
   if (!S.st.desktop) setInterval(() => post('/api/ping'), 20000);

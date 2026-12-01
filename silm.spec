@@ -1,4 +1,4 @@
-# Сборка Silm.exe: pyinstaller silm.spec --noconfirm
+# Сборка SilmAI.exe: pyinstaller silm.spec --noconfirm
 # Один файл, без консоли; интерфейс и исходные правила едут внутри exe.
 import re
 from pathlib import Path
@@ -24,11 +24,11 @@ try:
                           date=(0, 0)),
         kids=[StringFileInfo([StringTable("040904B0", [
             StringStruct("CompanyName", "Andrii"),
-            StringStruct("FileDescription", "Silm — личный ИИ-дизайнер"),
+            StringStruct("FileDescription", "SilmAI — личный ИИ-дизайнер"),
             StringStruct("FileVersion", ver),
-            StringStruct("InternalName", "Silm"),
-            StringStruct("OriginalFilename", "Silm.exe"),
-            StringStruct("ProductName", "Silm"),
+            StringStruct("InternalName", "SilmAI"),
+            StringStruct("OriginalFilename", "SilmAI.exe"),
+            StringStruct("ProductName", "SilmAI"),
             StringStruct("ProductVersion", ver)])]),
             VarFileInfo([VarStruct("Translation", [1033, 1200])])])
 except ImportError:
@@ -48,7 +48,7 @@ exe = EXE(
     a.binaries,
     a.datas,
     [],
-    name="Silm",
+    name="SilmAI",
     icon="assets/silm.ico",
     console=False,
     upx=False,

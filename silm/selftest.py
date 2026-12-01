@@ -1,7 +1,7 @@
-"""Самопроверка собранного Silm.exe (её запускает сборка на GitHub на настоящем Windows).
+"""Самопроверка собранного SilmAI.exe (её запускает сборка на GitHub на настоящем Windows).
 
-Silm.exe --selftest [--with-engine]  — сервер, защита API, снимок через Edge, (движок)
-Silm.exe --selftest-window          — окно WebView2 открывается и показывает интерфейс
+SilmAI.exe --selftest [--with-engine]  — сервер, защита API, снимок через Edge, (движок)
+SilmAI.exe --selftest-window          — окно WebView2 открывается и показывает интерфейс
 Итог: selftest.json и selftest.log в папке данных; код выхода 0 — всё хорошо.
 """
 import json
@@ -65,6 +65,10 @@ def _state(srv, h):
     page = requests.get(f"{srv.url}/", timeout=10)
     if page.status_code != 200 or "Silm" not in page.text:
         raise RuntimeError("страница не отдаётся")
+    for font in ("onest-cyrillic-wght-normal.woff2", "onest-latin-wght-normal.woff2", "google-sans-flex-latin-wght-normal.woff2"):
+        r = requests.get(f"{srv.url}/static/fonts/{font}", timeout=10)
+        if r.status_code != 200 or len(r.content) < 10_000:
+            raise RuntimeError(f"нет шрифта {font} в программе")
     return {"version": st["version"], "ollama": st["ollama"]["running"], "browser": st["browser"]}
 
 
@@ -120,7 +124,7 @@ def _window():
 
     timer = threading.Timer(90, lambda: [w.destroy() for w in webview.windows])
     timer.start()
-    window = webview.create_window("Silm selftest", url, width=1200, height=800)
+    window = webview.create_window("SilmAI selftest", url, width=1200, height=800)
     server.WINDOW = window
     webview.start(probe, window, gui="edgechromium" if paths.WINDOWS else None)
     timer.cancel()

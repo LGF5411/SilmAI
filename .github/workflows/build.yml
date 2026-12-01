@@ -1,16 +1,22 @@
-# Сборка Silm.exe на настоящем Windows.
+# Сборка SilmAI.exe на настоящем Windows.
 #
-# Пробная сборка: вкладка Actions → «Сборка Silm.exe» → Run workflow.
+# Пробная сборка: вкладка Actions → «Сборка SilmAI.exe» → Run workflow.
 #   Через ~10 минут exe появится внизу страницы запуска, в разделе Artifacts.
-# Выпуск версии: поднять номер в silm/__init__.py и запушить метку того же вида (v0.2.0).
-#   Тогда exe появится во вкладке Releases — оттуда его и скачивать.
+# Выпуск версии: поднять номер в silm/__init__.py, затем Run workflow с галочкой «Выпустить версию»
+#   (или запушить метку того же вида, v0.3.0). Метку и выпуск создаёт сама сборка —
+#   exe появится во вкладке Releases, оттуда его и скачивать.
 #
 # Перед выпуском собранный exe проверяет себя сам: сервер и защита API, снимок страницы
 # через Edge, установка движка картинок (sd-cli, список устройств) и открытие окна WebView2.
-name: Сборка Silm.exe
+name: Сборка SilmAI.exe
 
 on:
   workflow_dispatch:
+    inputs:
+      release:
+        description: Выпустить версию из silm/__init__.py (метка vX.Y.Z и exe во вкладке Releases)
+        type: boolean
+        default: false
   push:
     tags: ['v*']
 
@@ -33,15 +39,22 @@ jobs:
           python-version: '3.12'
           cache: pip
 
-      - name: Номер в программе совпадает с меткой
-        if: startsWith(github.ref, 'refs/tags/v')
+      - name: Номер выпуска
+        if: startsWith(github.ref, 'refs/tags/v') || inputs.release
         shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           ver=$(python -c "import silm; print(silm.__version__)")
-          if [ "v$ver" != "$GITHUB_REF_NAME" ]; then
+          if [ "$GITHUB_REF_TYPE" = "tag" ] && [ "v$ver" != "$GITHUB_REF_NAME" ]; then
             echo "::error title=Выпуск остановлен::Метка $GITHUB_REF_NAME, а в silm/__init__.py — $ver. Поправь номер и запушь метку заново."
             exit 1
           fi
+          if gh release view "v$ver" >/dev/null 2>&1; then
+            echo "::error title=Выпуск остановлен::Версия v$ver уже выпущена. Подними номер в silm/__init__.py."
+            exit 1
+          fi
+          echo "TAG=v$ver" >> "$GITHUB_ENV"
 
       - name: Зависимости
         run: |
@@ -58,8 +71,8 @@ jobs:
         timeout-minutes: 15
         shell: pwsh
         run: |
-          $env:SILM_HOME = "$env:RUNNER_TEMP\silm-home"
-          $p = Start-Process -FilePath dist\Silm.exe -ArgumentList '--selftest','--with-engine' -Wait -PassThru
+          $env:SILM_HOME = "$env:RUNNER_TEMP\silmai-home"
+          $p = Start-Process -FilePath dist\SilmAI.exe -ArgumentList '--selftest','--with-engine' -Wait -PassThru
           Get-Content "$env:SILM_HOME\selftest.log"
           if ($p.ExitCode -ne 0) {
             Write-Host "--- silm.log ---"; Get-Content "$env:SILM_HOME\silm.log" -Tail 80
@@ -72,29 +85,29 @@ jobs:
         continue-on-error: true
         shell: pwsh
         run: |
-          $env:SILM_HOME = "$env:RUNNER_TEMP\silm-window"
-          $p = Start-Process -FilePath dist\Silm.exe -ArgumentList '--selftest-window' -Wait -PassThru
+          $env:SILM_HOME = "$env:RUNNER_TEMP\silmai-window"
+          $p = Start-Process -FilePath dist\SilmAI.exe -ArgumentList '--selftest-window' -Wait -PassThru
           Get-Content "$env:SILM_HOME\selftest.log"
           if ($p.ExitCode -ne 0) { Get-Content "$env:SILM_HOME\silm.log" -Tail 60; exit 1 }
 
       - uses: actions/upload-artifact@v7
         with:
-          name: Silm-${{ github.ref_name }}
-          path: dist/Silm.exe
+          name: SilmAI-${{ github.ref_name }}
+          path: dist/SilmAI.exe
           retention-days: 14
 
       - name: Выпуск в Releases
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: startsWith(github.ref, 'refs/tags/v') || inputs.release
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           cat > notes.md <<'NOTES'
-          **Как запустить:** скачайте `Silm.exe` ниже и откройте. Устанавливать не нужно.
+          **Как запустить:** скачайте `SilmAI.exe` ниже и откройте. Устанавливать не нужно.
 
           Если Windows покажет «Система Windows защитила ваш компьютер» — нажмите «Подробнее» → «Выполнить в любом случае»: у программы пока нет платной цифровой подписи.
 
-          Для Дизайнера нужна [Ollama](https://ollama.com/download). Модели, движок картинок и SDXL скачиваются из самой программы: «Модели и настройки».
-          Ваши чаты и модели лежат в `%LOCALAPPDATA%\Silm` — новая версия exe их не трогает.
+          Для Дизайнера нужна [Ollama](https://ollama.com/download). Модели, движок картинок и SDXL скачиваются из самой программы: «Модели».
+          Ваши чаты и модели лежат в `%LOCALAPPDATA%\SilmAI` — новая версия exe их не трогает.
           NOTES
-          gh release create "$GITHUB_REF_NAME" dist/Silm.exe --title "Silm $GITHUB_REF_NAME" --notes-file notes.md
+          gh release create "$TAG" dist/SilmAI.exe --target "$GITHUB_SHA" --title "SilmAI $TAG" --notes-file notes.md

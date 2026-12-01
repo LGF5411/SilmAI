@@ -1,6 +1,6 @@
-"""Журнал программы: %LOCALAPPDATA%\\Silm\\silm.log.
+"""Журнал программы: %LOCALAPPDATA%\\SilmAI\\silm.log.
 
-У окна Silm.exe нет консоли (sys.stdout = None), поэтому любой print или
+У окна SilmAI.exe нет консоли (sys.stdout = None), поэтому любой print или
 сообщение сервера уронили бы программу — направляем их в журнал.
 """
 import logging

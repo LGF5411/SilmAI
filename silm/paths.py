@@ -1,8 +1,8 @@
 """Где лежат файлы программы.
 
-Ресурсы (интерфейс, исходные правила) едут внутри Silm.exe, а всё, что
-программа создаёт или скачивает (чаты, модели, движок, примеры для обучения),
-лежит в %LOCALAPPDATA%\\Silm — так обновление exe ничего не стирает.
+Ресурсы (интерфейс, шрифты, исходные правила) едут внутри SilmAI.exe, а всё, что
+программа создаёт или скачивает (чаты, проекты, навыки, модели, движок, примеры
+для обучения), лежит в %LOCALAPPDATA%\\SilmAI — так обновление exe ничего не стирает.
 SILM_HOME переопределяет эту папку (для проверок и переносной версии).
 """
 import os
@@ -24,8 +24,14 @@ def _home():
     if os.environ.get("SILM_HOME"):
         return Path(os.environ["SILM_HOME"])
     if WINDOWS:
-        local = os.environ.get("LOCALAPPDATA") or str(Path.home() / "AppData" / "Local")
-        return Path(local) / APP_NAME
+        local = Path(os.environ.get("LOCALAPPDATA") or str(Path.home() / "AppData" / "Local"))
+        new, old = local / APP_NAME, local / "Silm"
+        if old.is_dir() and not new.exists():  # папка версии 0.2 (до переименования) — переносим целиком
+            try:
+                old.rename(new)
+            except OSError:
+                return old
+        return new
     return Path.home() / ".local" / "share" / APP_NAME.lower()
 
 
@@ -37,13 +43,15 @@ IMAGE_MODELS = HOME / "models" / "image"
 DATASET = HOME / "dataset"
 DATASET_IMAGES = DATASET / "images"
 PROMPTS = HOME / "prompts"
+PROJECTS = HOME / "projects"
+SKILLS = HOME / "skills"
 TMP = HOME / "tmp"
 LOG = HOME / "silm.log"
 SETTINGS = HOME / "settings.json"
 
 
 def ensure():
-    for d in (CHATS, FILES, ENGINE, IMAGE_MODELS, DATASET_IMAGES, PROMPTS, TMP):
+    for d in (CHATS, FILES, ENGINE, IMAGE_MODELS, DATASET_IMAGES, PROMPTS, PROJECTS, SKILLS, TMP):
         d.mkdir(parents=True, exist_ok=True)
 
 

@@ -7,11 +7,14 @@ import urllib.request
 
 from playwright.sync_api import sync_playwright
 
-URL = "http://127.0.0.1:18765/?t=test-token"
+BASE = "http://127.0.0.1:18765"
+URL = BASE + "/?t=test-token"
 OUT = sys.argv[1] if len(sys.argv) > 1 else "/tmp/shots"
 HOME = os.environ.get("SILM_HOME", "/tmp/silm-dev")
 os.makedirs(OUT, exist_ok=True)
 errors, checks = [], []
+BRIEF = "Тёмная тема #0F1115, акцент #7CFFB2, аватарки только круглые"
+SKILL = "Кнопки без таблеток: радиус 6px, текст глаголом"
 
 
 def ok(name, cond, info=""):
@@ -19,8 +22,13 @@ def ok(name, cond, info=""):
     print(("OK  " if cond else "FAIL"), name, info, flush=True)
 
 
-def jget(url):
-    return json.load(urllib.request.urlopen(url))
+def jget(url, token=False):
+    req = urllib.request.Request(url, headers={"X-Silm-Token": "test-token"} if token else {})
+    return json.load(urllib.request.urlopen(req))
+
+
+def ollama_chats():
+    return [e for e in jget("http://127.0.0.1:18434/log") if "msgs" in e and e.get("stream") is not False]
 
 
 with sync_playwright() as p:
@@ -29,75 +37,131 @@ with sync_playwright() as p:
     pg.on("console", lambda m: m.type == "error" and errors.append(m.text))
     pg.on("pageerror", lambda e: errors.append(str(e)))
     pg.goto(URL)
-    pg.wait_for_selector("#msgs .empty")
-    pg.screenshot(path=f"{OUT}/01-chat-empty.png")
+    pg.wait_for_selector("body.home .hero")
+    pg.wait_for_function("document.fonts.status === 'loaded'")
+    time.sleep(0.3)
+    pg.screenshot(path=f"{OUT}/01-home.png")
+    ok("шрифт Onest загружен", pg.evaluate("document.fonts.check('15px Onest', 'Привет')"))
 
-    # --- настройки: движок, модель картинок с остановкой и докачкой, скачивание модели Ollama
-    pg.click(".foot [data-go=settings] >> nth=-1")
-    pg.wait_for_selector("#sDesignerDyn .row")
-    pg.screenshot(path=f"{OUT}/02-settings.png", full_page=True)
+    # --- модели: движок, модель картинок с остановкой и докачкой, скачивание модели Ollama
+    pg.click(".nav [data-go=models]")
+    pg.wait_for_selector("#pageCol .row")
+    pg.screenshot(path=f"{OUT}/02-models.png", full_page=True)
     pg.click("[data-task='{\"kind\":\"engine\"}']")
-    pg.wait_for_function("document.querySelector('#sImagesDyn').innerText.includes('RTX 4070 (fake)')", timeout=30000)
+    pg.wait_for_function("document.querySelector('#pageCol').innerText.includes('RTX 4070 (fake)')", timeout=30000)
     ok("движок установлен, видеокарта найдена", True)
     pg.click("[data-task*=image_model]")
-    pg.wait_for_selector("#sImagesDyn [data-cancel]", timeout=10000)
+    pg.wait_for_selector("#pageCol [data-cancel]", timeout=10000)
     time.sleep(1.3)
-    pg.screenshot(path=f"{OUT}/03-settings-downloading.png")
-    pg.click("#sImagesDyn [data-cancel]")
-    pg.wait_for_function("document.querySelector('#sImagesDyn').innerText.includes('Остановлено')", timeout=10000)
+    pg.screenshot(path=f"{OUT}/03-models-downloading.png")
+    ok("прогресс виден и в боковой панели", pg.locator(".nav .pct").count() == 1)
+    pg.click("#pageCol [data-cancel]")
+    pg.wait_for_function("document.querySelector('#pageCol').innerText.includes('Остановлено')", timeout=10000)
     part = f"{HOME}/models/image/sdxl/sd_xl_base_1.0.safetensors.part"
     ok("после остановки остался .part", os.path.exists(part), f"{os.path.getsize(part) if os.path.exists(part) else 0} байт")
     pg.click("[data-task*=image_model]")
-    pg.wait_for_function("document.querySelector('#sImagesDyn').innerText.includes('основная')", timeout=40000)
+    pg.wait_for_function("S.st.images.models.some(m => m.id === 'sdxl' && m.installed)", timeout=40000)
     ranges = jget("http://127.0.0.1:18080/ranges")["ranges"]
     ok("докачка с места остановки (Range)", any(r.startswith("sdxl.bin:bytes=") and not r.endswith("=0-") for r in ranges), str(ranges))
     ok("файл модели целый", os.path.getsize(f"{HOME}/models/image/sdxl/sd_xl_base_1.0.safetensors") == 60_000_000)
     pg.click("[data-pull='gemma4:12b']")
     time.sleep(1.6)
-    pg.screenshot(path=f"{OUT}/04-settings-pull.png")
-    pg.wait_for_function("[...document.querySelectorAll('#sDesignerDyn .row b')].some(b => b.textContent === 'gemma4:12b')", timeout=20000)
+    pg.screenshot(path=f"{OUT}/04-models-pull.png")
+    pg.wait_for_function("S.st.ollama.models.some(m => m.name === 'gemma4:12b')", timeout=20000)
     ok("gemma4:12b скачана через Ollama", True)
-    pg.screenshot(path=f"{OUT}/05-settings-ready.png", full_page=True)
+    pg.screenshot(path=f"{OUT}/05-models-ready.png", full_page=True)
 
-    # --- Дизайнер: ответ с размышлениями, предпросмотр, критика по снимку
-    pg.click("[data-go=chat] >> nth=0")
+    # --- проекты: правила проекта
+    pg.click(".nav [data-go=projects]")
+    pg.wait_for_selector("[data-new-project]")
+    pg.screenshot(path=f"{OUT}/06-projects-empty.png")
+    pg.click("[data-new-project]")
+    pg.fill("#projName", "Lobby")
+    pg.fill("#projBrief", BRIEF)
+    pg.click("[data-save-project]")
+    pg.wait_for_selector(".toast")
+    proj = jget(BASE + "/api/projects", token=True)
+    ok("проект сохранён с правилами", len(proj) == 1 and proj[0]["name"] == "Lobby" and proj[0]["brief"] == BRIEF, str(proj))
+    pid = proj[0]["id"]
+    pg.screenshot(path=f"{OUT}/07-project.png")
+
+    # --- навыки: свой навык «в новых чатах» и встроенные правила
+    pg.click(".nav [data-go=skills]")
+    pg.click("[data-new-skill]")
+    pg.fill("#skName", "Кнопки")
+    pg.fill("#skText", SKILL)
+    pg.click("[data-save-skill]")
+    pg.wait_for_selector(".toast")
+    pg.click("[data-skill-default]")
+    pg.wait_for_selector("[data-skill-default] .box2.on")
+    sk = jget(BASE + "/api/skills", token=True)
+    ok("навык сохранён и включён для новых чатов", len(sk) == 1 and sk[0]["text"] == SKILL and sk[0]["default"], str(sk))
+    pg.click("[data-edit=critique]")
+    pg.fill("#skText", "Проверь снимок {width} px и найди три главные проблемы.")
+    pg.click("[data-save-skill=critique]")
+    pg.wait_for_selector("text=свои правила")
+    ok("встроенные правила меняются", jget(BASE + "/api/prompts", token=True)["critique"]["custom"])
+    pg.screenshot(path=f"{OUT}/08-skills.png")
+    pg.click("[data-edit=critique]")
+    pg.click("[data-reset-skill=critique]")
+    pg.wait_for_function("!document.querySelector('#pageCol').innerText.includes('свои правила')")
+    ok("встроенные правила возвращаются", not jget(BASE + "/api/prompts", token=True)["critique"]["custom"])
+
+    # --- новый чат в проекте: меню проекта под полем, ответ, предпросмотр
+    pg.click(".nav [data-go=new]")
+    pg.wait_for_selector("body.home .hero")
+    ok("новый чат сразу с навыком «в новых чатах»", "Навыки · 1" in pg.inner_text("#under"))
+    pg.click("[data-menu=project]")
+    pg.wait_for_selector(".menu [data-set-project]")
+    pg.screenshot(path=f"{OUT}/09-home-menu.png")
+    pg.click(f"[data-set-project='{pid}']")
+    ok("проект выбран под полем", "Lobby" in pg.inner_text("#under"))
     pg.fill("#input", "Сверстай первый экран сайта кофейни в Таллинне")
     pg.keyboard.press("Enter")
+    pg.wait_for_selector("body.talk")
     pg.wait_for_selector("body.has-preview", timeout=20000)
     pg.wait_for_function("!document.querySelector('#msgs .status')", timeout=20000)
     pg.click("[data-act=think]")
-    pg.screenshot(path=f"{OUT}/06-chat-answer.png")
+    time.sleep(0.4)
+    pg.screenshot(path=f"{OUT}/10-chat-answer.png")
+    sysp = ollama_chats()[-1]["system"]
+    ok("правила проекта ушли модели", BRIEF in sysp and "ПРОЕКТ «Lobby»" in sysp)
+    ok("навык ушёл модели", SKILL in sysp and "НАВЫК «Кнопки»" in sysp)
     pg.click("#critique")
     pg.wait_for_selector(".msg.auto", timeout=40000)
     pg.wait_for_function("document.querySelectorAll('.msg.ai').length === 2 && !document.querySelector('#msgs .status')", timeout=40000)
-    pg.screenshot(path=f"{OUT}/07-critique.png")
-    log = jget("http://127.0.0.1:18434/log")
-    chats = [e for e in log if "msgs" in e and e.get("stream") is not False]
-    ok("критика отправила снимок модели", chats[-1]["msgs"][-1]["imgs"] == 1, str(chats[-1]["msgs"][-1]))
-    ok("размышления включены", chats[-1]["think"] is True)
+    pg.screenshot(path=f"{OUT}/11-critique.png")
+    last = ollama_chats()[-1]
+    ok("критика отправила снимок модели", last["msgs"][-1]["imgs"] == 1, str(last["msgs"][-1]))
+    ok("размышления включены", last["think"] is True)
+    ok("чат проекта отмечен в списке", pg.locator(".chat-row .fold").count() == 1)
 
     # --- в обучение
     pg.click(".msg.ai >> nth=-1 >> [data-act=train]")
     pg.wait_for_selector(".overlay textarea")
     pg.fill(".overlay textarea", "Проблема: слабая ссылка «Посмотреть меню»\nГде: первый экран\nПочему: теряется\nКак исправить: кнопка с отступом 24px")
-    pg.screenshot(path=f"{OUT}/08-train.png")
+    pg.screenshot(path=f"{OUT}/12-train.png")
     pg.click("[data-dlg=save]")
     pg.wait_for_selector(".msg.ai >> nth=-1 >> .done")
     rec = json.loads(open(f"{HOME}/dataset/designer.jsonl", encoding="utf-8").read().splitlines()[-1])
     ok("пример сохранён со скриншотом", rec["edited"] and rec["messages"][1].get("images") and
        os.path.exists(f"{HOME}/dataset/" + rec["messages"][1]["images"][0]), rec["messages"][1].get("images"))
+    ok("пример помнит проект и его правила", rec.get("project") == pid and BRIEF in rec["messages"][0]["content"])
 
     # --- Картинки: русское описание, перевод, шаги, готовая картинка
-    pg.click("#model")
+    pg.click("[data-menu=model]")
+    pg.wait_for_selector(".menu [data-model]")
+    pg.screenshot(path=f"{OUT}/13-model-menu.png")
     pg.click("[data-model='__image__']")
     pg.click("[data-ratio='3:2']")
     pg.fill("#input", "Керамическая чашка кофе в мягком утреннем свете")
     pg.keyboard.press("Enter")
     pg.wait_for_function("document.querySelector('#msgs').innerText.includes('Рисую · шаг')", timeout=30000)
-    pg.screenshot(path=f"{OUT}/09-image-progress.png")
+    pg.screenshot(path=f"{OUT}/14-image-progress.png")
     pg.wait_for_selector("img.result", timeout=30000)
     pg.wait_for_function("!document.querySelector('#msgs .gen')", timeout=10000)
-    pg.screenshot(path=f"{OUT}/10-image-done.png")
+    time.sleep(0.4)
+    pg.screenshot(path=f"{OUT}/15-image-done.png")
     log = jget("http://127.0.0.1:18434/log")
     tr = [e for e in log if e.get("stream") is False]
     ok("перевод: без потока, без размышлений, модель выгружается сразу", tr and tr[-1]["think"] is False and tr[-1]["keep_alive"] == 0, str(tr[-1:]))
@@ -114,15 +178,29 @@ with sync_playwright() as p:
 
     # --- широкий экран
     pg.set_viewport_size({"width": 1920, "height": 1080})
-    pg.goto(URL)  # как после перезапуска программы: чат открывается вместе с предпросмотром
-    pg.wait_for_selector(".chat-row")
-    pg.click(".chat-row >> nth=0")
+    pg.goto(URL)  # как после перезапуска программы
+    pg.wait_for_selector("body.home .hero")
+    pg.wait_for_function("document.fonts.status === 'loaded'")
+    time.sleep(0.3)
+    pg.screenshot(path=f"{OUT}/16-home-1920.png")
+    pg.click(".chat-row >> nth=-1")
     pg.frame_locator("#frame").locator("h1").wait_for(timeout=10000)
     ok("предпросмотр на 1920 показывает страницу", pg.frame_locator("#frame").locator("h1").inner_text() == "Kohv, mis ei kiirusta")
-    pg.screenshot(path=f"{OUT}/11-wide-1920.png")
+    ok("старый чат помнит проект", pg.evaluate(f"S.chat.project === '{pid}'"))
+    time.sleep(0.4)
+    pg.screenshot(path=f"{OUT}/17-wide-1920.png")
     pg.click("[data-vp=mobile]")
     time.sleep(0.4)
-    pg.screenshot(path=f"{OUT}/12-phone-preview.png")
+    pg.screenshot(path=f"{OUT}/18-phone-preview.png")
+
+    # --- удаление проекта: чаты остаются, но без проекта
+    pg.click(".nav [data-go=projects]")
+    pg.click(f"[data-open-project='{pid}']")
+    pg.click(f"[data-del-project='{pid}']")
+    pg.click(f"[data-del-project='{pid}']")
+    pg.wait_for_selector("[data-new-project]")
+    chats = jget(BASE + "/api/chats", token=True)
+    ok("проект удалён, чаты остались без проекта", not jget(BASE + "/api/projects", token=True) and chats and all(not c.get("project") for c in chats))
     b.close()
 
 ok("ошибок в консоли нет", not errors, str(errors))

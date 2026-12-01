@@ -84,6 +84,7 @@ def chat():
     msgs = b["messages"]
     LOG.append({"model": b["model"], "think": b.get("think"), "keep_alive": b.get("keep_alive"), "stream": b.get("stream"),
                 "ctx": (b.get("options") or {}).get("num_ctx"),
+                "system": next((m["content"] for m in msgs if m["role"] == "system"), ""),
                 "msgs": [{"role": m["role"], "len": len(m["content"]), "imgs": len(m.get("images", []))} for m in msgs]})
     if not b.get("stream", True):  # перевод описания картинки
         return jsonify(message={"role": "assistant", "content": "ceramic coffee cup in soft morning light, linen tablecloth, product photo, muted warm tones"}, done=True)
