@@ -15,6 +15,7 @@ import time
 import uuid
 import zipfile
 from collections import deque
+from pathlib import Path
 
 from . import paths
 from .tasks import Cancelled, download, remote_size
@@ -74,6 +75,13 @@ CATALOG = {
 }
 CUSTOM_DEFAULTS = {"steps": 28, "cfg": 6.0, "sampler": "dpm++2m", "scheduler": "karras"}
 RATIOS = {"1:1": (1024, 1024), "3:2": (1216, 832), "2:3": (832, 1216), "16:9": (1344, 768), "9:16": (768, 1344)}
+UPSCALER = {
+    "title": "Real-ESRGAN ×4",
+    "file": "RealESRGAN_x4plus.pth",
+    "url": "https://github.com/xinntao/Real-ESRGAN/releases/download/v0.1.0/RealESRGAN_x4plus.pth",
+    "size": 67_040_989,
+}
+STRENGTH = {"close": 0.45, "mid": 0.65, "free": 0.8}  # насколько можно уйти от картинки-образца
 NEGATIVE = "blurry, low quality, jpeg artifacts, distorted, deformed, watermark, signature, text, logo"
 PROGRESS = re.compile(r"(\d+)/(\d+)\s*-\s*[\d.]+\s*(it/s|s/it|MB/s|GB/s)")
 ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
@@ -244,12 +252,73 @@ def _resolve(mid):
 
 # ---------- рисование ----------
 
-def generate(mid, prompt, ratio, out, on_event, cancel, seed=None, negative=NEGATIVE):
+def gen_size(tw, th):
+    """Размер для рисования под точный размер tw×th: те же пропорции, около 1 Мп, кратно 16."""
+    tw, th = max(64, int(tw)), max(64, int(th))
+    aspect = min(3.0, max(1 / 3, tw / th))
+    h = (1024 * 1024 / aspect) ** 0.5
+    w = h * aspect
+    r16 = lambda v: max(512, min(1792, int(round(v / 16)) * 16))  # noqa: E731
+    return r16(w), r16(h)
+
+
+def fit_exact(src, dst, tw, th):
+    """Привести картинку к точному размеру: вписать с запасом и обрезать по центру."""
+    from PIL import Image
+    with Image.open(src) as im:
+        im = im.convert("RGBA" if im.mode == "RGBA" else "RGB")
+        k = max(tw / im.width, th / im.height)
+        nw, nh = max(tw, round(im.width * k)), max(th, round(im.height * k))
+        im = im.resize((nw, nh), Image.LANCZOS)
+        x, y = (nw - tw) // 2, (nh - th) // 2
+        im.crop((x, y, x + tw, y + th)).save(dst, "PNG")
+
+
+def upscaler_status():
+    return {"installed": (paths.UPSCALE / UPSCALER["file"]).exists(), "title": UPSCALER["title"], "size": UPSCALER["size"]}
+
+
+def install_upscaler(task):
+    paths.UPSCALE.mkdir(parents=True, exist_ok=True)
+    task.progress(0, UPSCALER["size"], "Скачиваю модель увеличения")
+    download(UPSCALER["url"], paths.UPSCALE / UPSCALER["file"], task, 0, UPSCALER["size"])
+
+
+def upscale(src, dst, timeout=600):
+    """Увеличить картинку в 4 раза (Real-ESRGAN через sd-cli -M upscale)."""
+    exe = paths.ENGINE / EXE_NAME
+    model = paths.UPSCALE / UPSCALER["file"]
+    if not exe.exists() or not model.exists():
+        raise RuntimeError("Модель увеличения не скачана")
+    cmd = [str(exe), "-M", "upscale", "--upscale-model", str(model), "-i", str(src), "-o", str(dst)]
+    try:
+        r = subprocess.run(cmd, cwd=paths.ENGINE, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                           timeout=timeout, creationflags=NO_WINDOW)
+    except subprocess.TimeoutExpired as e:
+        raise RuntimeError("Увеличение не уложилось в 10 минут") from e
+    if _no_dll(r.returncode):
+        raise RuntimeError(NO_DRIVER)
+    if r.returncode != 0 or not Path(dst).exists():
+        tail = ANSI.sub("", r.stdout.decode("utf-8", "replace")).strip().splitlines()[-4:]
+        log.error("sd-cli upscale код %s: %s", r.returncode, tail)
+        raise RuntimeError("Движок не смог увеличить картинку. " + " · ".join(tail))
+
+
+def generate(mid, prompt, ratio, out, on_event, cancel, seed=None, negative=NEGATIVE, size=None, count=1,
+             init=None, strength="mid"):
     exe = paths.ENGINE / EXE_NAME
     if not exe.exists():
         raise RuntimeError("Движок картинок не установлен — откройте настройки")
     args, p = _resolve(mid)
-    w, h = RATIOS.get(ratio, RATIOS["1:1"])
+    w, h = size or RATIOS.get(ratio, RATIOS["1:1"])
+    count = max(1, min(4, int(count or 1)))
+    init_tmp = None
+    if init:  # образец приводим к размеру рисования
+        init_tmp = paths.TMP / f"init-{uuid.uuid4().hex[:8]}.png"
+        fit_exact(init, init_tmp, w, h)
+        args = [*args, "-i", str(init_tmp), "--strength", str(STRENGTH.get(strength, 0.65))]
+    if count > 1:
+        args = [*args, "-b", str(count)]
     seed = random.randint(1, 2**31 - 1) if seed is None else int(seed)
     tag = uuid.uuid4().hex[:8]
     pf, nf = paths.TMP / f"prompt-{tag}.txt", paths.TMP / f"negative-{tag}.txt"
@@ -313,12 +382,16 @@ def generate(mid, prompt, ratio, out, on_event, cancel, seed=None, negative=NEGA
             CURRENT.remove(proc)
         pf.unlink(missing_ok=True)
         nf.unlink(missing_ok=True)
+        if init_tmp:
+            init_tmp.unlink(missing_ok=True)
     if cancel.is_set():
         raise Cancelled()
     if _no_dll(proc.returncode):
         raise RuntimeError(NO_DRIVER)
-    if proc.returncode != 0 or not out.exists():
+    out = Path(out)
+    files = [out] if count == 1 else [out.with_name(f"{out.stem}_{i}{out.suffix}") for i in range(count)]
+    if proc.returncode != 0 or not all(f.exists() for f in files):
         log.error("sd-cli код %s:\n%s", proc.returncode, "\n".join(tail))
         hint = " · ".join(list(tail)[-4:])
         raise RuntimeError(f"Движок завершился с ошибкой (код {proc.returncode}). {hint}")
-    return {"seed": seed, "width": w, "height": h}
+    return {"seed": seed, "width": w, "height": h, "files": [f.name for f in files]}

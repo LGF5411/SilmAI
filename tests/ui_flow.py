@@ -153,6 +153,10 @@ with sync_playwright() as p:
     pg.wait_for_selector(".menu [data-model]")
     pg.screenshot(path=f"{OUT}/13-model-menu.png")
     pg.click("[data-image-model='sdxl']")
+    pg.click("[data-menu=size]")
+    pg.wait_for_selector(".menu [data-ratio='3:2']")
+    time.sleep(0.2)
+    pg.screenshot(path=f"{OUT}/13b-size-menu.png")
     pg.click("[data-ratio='3:2']")
     pg.fill("#input", "Керамическая чашка кофе в мягком утреннем свете")
     pg.keyboard.press("Enter")
@@ -163,7 +167,7 @@ with sync_playwright() as p:
     time.sleep(0.4)
     pg.screenshot(path=f"{OUT}/15-image-done.png")
     log = jget("http://127.0.0.1:18434/log")
-    tr = [e for e in log if e.get("stream") is False]
+    tr = [e for e in log if e.get("stream") is False and not any(m["imgs"] for m in e["msgs"])]
     ok("перевод: без потока, без размышлений, модель выгружается сразу", tr and tr[-1]["think"] is False and tr[-1]["keep_alive"] == 0, str(tr[-1:]))
     ok("перед рисованием Ollama выгружена", any("unload" in e for e in log))
     ok("описание для модели показано", "ceramic coffee cup" in pg.inner_text("#msgs"))
@@ -174,7 +178,7 @@ with sync_playwright() as p:
 
     pg.click("[data-act=again]")
     pg.wait_for_function("document.querySelectorAll('img.result').length === 2", timeout=30000)
-    ok("«Ещё вариант» без повторного перевода", len([e for e in jget("http://127.0.0.1:18434/log") if e.get("stream") is False]) == len(tr))
+    ok("«Ещё вариант» без повторного перевода", len([e for e in jget("http://127.0.0.1:18434/log") if e.get("stream") is False and not any(m["imgs"] for m in e["msgs"])]) == len(tr))
 
     # --- удаление фона: кнопка под картинкой → скачать модель → вырезать (настоящая IS-Net на процессоре)
     pg.click(".msg.ai >> nth=-1 >> [data-act=cut]")
@@ -206,6 +210,51 @@ with sync_playwright() as p:
     time.sleep(0.4)
     pg.screenshot(path=f"{OUT}/18-auto-cut.png")
 
+    # --- проверка картинки Дизайнером и перерисовка с исправлениями
+    n_before = pg.locator("img.result").count()
+    pg.click(".msg.ai >> nth=-1 >> [data-act=check]")
+    pg.wait_for_selector(".checkres [data-act=fix]", timeout=30000)
+    ok("Дизайнер нашёл несоответствия", "Нет блюдца" in pg.inner_text(".checkres"))
+    time.sleep(0.3)
+    pg.screenshot(path=f"{OUT}/18b-check.png")
+    pg.click(".checkres [data-act=fix]")
+    pg.wait_for_function(f"!document.querySelector('#msgs .gen') && document.querySelectorAll('img.result').length === {n_before + 1}", timeout=60000)
+    ok("перерисовано по исправленному описанию", "on a saucer" in pg.inner_text(".msg.ai >> nth=-1 >> .prompt-en"))
+
+    # --- точный размер 1920×1080, два варианта, образец; увеличение ×2
+    pg.click("[data-menu=size]")
+    pg.click("[data-size='1920x1080']")
+    pg.click("[data-count]")
+    pg.set_input_files("#file", f"{HOME}/files/" + pg.get_attribute("img.result >> nth=0", "src").split("/")[-1])
+    pg.wait_for_selector("[data-strength]")
+    pg.click("[data-strength]")
+    time.sleep(0.3)
+    pg.screenshot(path=f"{OUT}/18c-under-row.png")
+    n_before = pg.locator("img.result").count()
+    pg.fill("#input", "Чашка кофе на столе, вид сверху")
+    pg.keyboard.press("Enter")
+    pg.wait_for_function(f"!document.querySelector('#msgs .gen') && document.querySelectorAll('img.result').length === {n_before + 2}", timeout=90000)
+    args = json.loads(open("/tmp/fake-sd-args.log", encoding="utf-8").read().splitlines()[-1])
+    ok("образец, сила и два варианта ушли движку", "-i" in args and args[args.index("--strength") + 1] == "0.8" and args[args.index("-b") + 1] == "2"
+       and args[args.index("-W") + 1] == "1360" and args[args.index("-H") + 1] == "768", str(args[-14:]))
+    names = [pg.get_attribute(f"img.result >> nth={n_before + k}", "src").split("/")[-1] for k in (0, 1)]
+    with _I.open(f"{HOME}/files/{names[0]}") as a, _I.open(f"{HOME}/files/{names[1]}") as b2:
+        ok("оба варианта — ровно 1920×1080", a.size == (1920, 1080) and b2.size == (1920, 1080), f"{a.size} {b2.size}")
+    ok("без модели увеличения — честная пометка «растянуто»", "без модели увеличения" in pg.inner_text(".msg.ai >> nth=-1"))
+    pg.click(".msg.ai >> nth=-1 >> [data-act=upscale]")
+    pg.wait_for_selector("[data-up-install]")
+    pg.click("[data-up-install]")
+    pg.wait_for_function("S.chat.messages[S.chat.messages.length - 1].big === true", timeout=60000)
+    big = pg.get_attribute(".msg.ai >> nth=-1 >> img.result", "src").split("/")[-1]
+    with _I.open(f"{HOME}/files/{big}") as im:
+        ok("увеличение ×2 → 3840×2160", im.size == (3840, 2160), str(im.size))
+    time.sleep(0.3)
+    pg.screenshot(path=f"{OUT}/18d-variants-upscaled.png")
+    pg.click("[data-menu=size]")
+    pg.click("[data-ratio='3:2']")
+    pg.click("[data-count]")
+    pg.click("[data-count]")
+
     # --- Z-Image Turbo: выбор в меню, скачивание трёх файлов, свои ключи движка
     pg.click("[data-menu=model]")
     pg.wait_for_selector(".menu [data-image-model='zimage']")
@@ -216,9 +265,10 @@ with sync_playwright() as p:
     pg.wait_for_function("S.st.images.models.some(m => m.id === 'zimage' && m.installed)", timeout=60000)
     ok("Z-Image Turbo скачана (три файла)", all(os.path.exists(f"{HOME}/models/image/zimage/{f}") for f in
                                                  ("z_image_turbo-Q8_0.gguf", "Qwen3-4B-Instruct-2507-Q6_K.gguf", "ae.safetensors")))
+    n_ai = pg.locator(".msg.ai").count()
     pg.fill("#input", "Керамическая чашка кофе в мягком утреннем свете")
     pg.keyboard.press("Enter")
-    pg.wait_for_function("!document.querySelector('#msgs .gen') && document.querySelectorAll('img.result').length >= 4", timeout=60000)
+    pg.wait_for_function(f"!document.querySelector('#msgs .gen') && document.querySelectorAll('.msg.ai').length > {n_ai} && !S.busy", timeout=60000)
     args = json.loads(open("/tmp/fake-sd-args.log", encoding="utf-8").read().splitlines()[-1])
     ok("Z-Image: diffusion-model + llm + vae + offload, 8 шагов, cfg 1, без negative и sampler",
        "--diffusion-model" in args and "--llm" in args and "--offload-to-cpu" in args and args[args.index("--steps") + 1] == "8"

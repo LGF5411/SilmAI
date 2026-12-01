@@ -85,7 +85,7 @@ def _free(p):
 
 def _silm_parts():
     return [("engine", paths.ENGINE, Path("engine") / "sd"), ("image", paths.IMAGE_MODELS, Path("image")),
-            ("cutout", paths.CUTOUT, Path("cutout"))]
+            ("cutout", paths.CUTOUT, Path("cutout")), ("upscale", paths.UPSCALE, Path("upscale"))]
 
 
 def status(fresh=False):
@@ -198,7 +198,7 @@ def move(task, picked, include_ollama=True):
     try:
         done = 0
         for name, src, dst in work:
-            label = {"engine": "движок", "image": "модели картинок", "cutout": "удаление фона", "ollama": "модели Ollama"}[name]
+            label = {"engine": "движок", "image": "модели картинок", "cutout": "удаление фона", "upscale": "увеличение", "ollama": "модели Ollama"}[name]
             for f in sorted(src.rglob("*")):
                 if not f.is_file() or f.name.endswith(".part"):
                     continue

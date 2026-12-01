@@ -18,6 +18,12 @@ if "--list-devices" in sys.argv:
 
 with open(os.environ.get("FAKE_SD_LOG", "/tmp/fake-sd-args.log"), "a", encoding="utf-8") as f:
     f.write(json.dumps(sys.argv[1:], ensure_ascii=False) + "\n")
+if arg("-M") == "upscale":  # увеличение ×4
+    from PIL import Image
+    with Image.open(arg("-i")) as im:
+        im.resize((im.width * 4, im.height * 4), Image.BICUBIC).save(arg("-o", "output.png"))
+    print("[INFO ] upscaled", flush=True)
+    sys.exit(0)
 steps = int(arg("--steps", "20"))
 out = arg("-o", "output.png")
 prompt = open(arg("--prompt-file"), encoding="utf-8").read()
@@ -49,5 +55,11 @@ else:
                 if x + dx < w:
                     px[x + dx, y] = c
     ImageDraw.Draw(im).text((24, 24), prompt[:80], fill=(40, 40, 40))
-im.save(out)
+n = int(arg("-b", "1"))
+if n == 1:
+    im.save(out)
+else:
+    base, ext = os.path.splitext(out)
+    for k in range(n):
+        im.save(f"{base}_{k}{ext}")
 print(f"[INFO ] save result image to '{out}'", flush=True)

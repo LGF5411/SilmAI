@@ -48,17 +48,19 @@ LOG = HOME / "silm.log"
 SETTINGS = HOME / "settings.json"
 STORAGE = HOME / "storage.json"  # своя папка моделей (например, D:\\SilmAI) — меняет только перенос в storage.py
 MODELS_DIR = None
-ENGINE = IMAGE_MODELS = CUTOUT = None
+ENGINE = IMAGE_MODELS = CUTOUT = UPSCALE = None
 
 
 def apply_models_dir(root):
     """Куда смотрят движок и модели: своя папка (D:\\SilmAI → engine\\sd, image, cutout) или папка данных."""
-    global MODELS_DIR, ENGINE, IMAGE_MODELS, CUTOUT
+    global MODELS_DIR, ENGINE, IMAGE_MODELS, CUTOUT, UPSCALE
     MODELS_DIR = Path(root) if root else None
     if MODELS_DIR:
         ENGINE, IMAGE_MODELS, CUTOUT = MODELS_DIR / "engine" / "sd", MODELS_DIR / "image", MODELS_DIR / "cutout"
+        UPSCALE = MODELS_DIR / "upscale"
     else:
         ENGINE, IMAGE_MODELS, CUTOUT = HOME / "engine" / "sd", HOME / "models" / "image", HOME / "models" / "cutout"
+        UPSCALE = HOME / "models" / "upscale"
 
 
 def _saved_models_dir():
@@ -75,7 +77,7 @@ apply_models_dir(_saved_models_dir())
 def ensure():
     for d in (CHATS, FILES, DATASET_IMAGES, PROMPTS, PROJECTS, SKILLS, TMP):
         d.mkdir(parents=True, exist_ok=True)
-    for d in (ENGINE, IMAGE_MODELS, CUTOUT):  # своя папка моделей может быть на отключённом диске — не падаем
+    for d in (ENGINE, IMAGE_MODELS, CUTOUT, UPSCALE):  # своя папка моделей может быть на отключённом диске — не падаем
         try:
             d.mkdir(parents=True, exist_ok=True)
         except OSError:

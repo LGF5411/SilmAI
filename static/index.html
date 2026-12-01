@@ -124,12 +124,24 @@ body.home .dock-in{max-width:720px}
 .tbtn .mw{margin-right:-2.5px}
 .tbtn.model .lbl{max-width:240px}
 @container (max-width:560px){
-  .under{gap:2px;padding:8px 8px 0 6px}
+  .under{gap:2px;padding:8px 8px 0 6px;flex-wrap:wrap}
   .under .tbtn{padding:4px 5px}
   .under .mw{display:none}
   .under .lbl{max-width:92px}
   .under .tbtn.model .lbl{max-width:120px}
 }
+.menu .ratios{display:flex;gap:2px;padding:6px 4px 2px;justify-content:space-between}
+.menu .ratios .tbtn.on{background:rgba(13,27,36,.07)}
+.menu button.it.one{align-items:center;padding:7px 10px;color:var(--ink);font-size:14px}
+.menu button.it.one b{flex:1}
+.menu .dim{color:var(--muted);font-size:12.5px;font-variant-numeric:tabular-nums}
+.tbtn .lbl.full{max-width:none!important}
+.sizeform{display:flex;gap:8px;align-items:center;padding:10px 6px 4px}
+.sizeform .field{padding:7px 10px;min-width:0}
+.sizeform span{color:var(--muted)}
+.checkres{margin-top:12px;font-size:14px;line-height:1.55}
+.checkres ul{margin:4px 0 10px;padding-left:20px}
+.checkres .okline{color:var(--ok);display:flex;gap:7px;align-items:center}
 .ratio i{display:block;border:1.5px solid currentColor;border-radius:2px}
 
 /* всплывающие меню */
@@ -403,15 +415,19 @@ const post = (url, body, method = 'POST') => api(url, {method, body: body === un
 const size = n => { if (!n) return ''; const g = n / 1e9; return g >= 1 ? (g >= 10 ? Math.round(g) : g.toFixed(1)).toString().replace('.', ',') + ' ГБ' : Math.max(1, Math.round(n / 1e6)) + ' МБ'; };
 const plural = (n, a, b, c) => { const m = n % 10, h = n % 100; return m === 1 && h !== 11 ? a : m >= 2 && m <= 4 && (h < 12 || h > 14) ? b : c; };
 const RATIO_ICON = {'1:1': [11, 11], '3:2': [14, 9], '2:3': [9, 14], '16:9': [15, 8], '9:16': [8, 15]};
+const STRENGTH = {close: 'близко', mid: 'средне', free: 'свободно'};
+const SIZES = [['Соцсети, превью ссылки', 1200, 628], ['Instagram, пост', 1080, 1350], ['Сторис', 1080, 1920], ['Первый экран сайта', 1920, 1080], ['Баннер сайта', 1600, 600]];
 const BUILTIN = [
   {id: 'designer', icon: 'eye', name: 'Дизайнер — основные правила', note: 'Характер и вкус Дизайнера. Действуют всегда.'},
   {id: 'critique', icon: 'loop', name: 'Проверка вёрстки', note: 'Что Дизайнер делает по кнопке «Проверить и исправить».', short: true,
     hint: '<code>{width}</code> в тексте заменится на ширину снимка — 1440 или 390 px.'},
+  {id: 'check', icon: 'shot', name: 'Проверка картинок', note: 'Как Дизайнер сверяет готовую картинку с запросом по кнопке «Проверить».', short: true,
+    hint: 'Ответ должен остаться объектом JSON с полями ok, problems и prompt — иначе программа его не поймёт.'},
   {id: 'image', icon: 'globe', name: 'Описания для картинок', note: 'Как Дизайнер переводит ваше описание для модели картинок.', short: true},
 ];
 const S = {st: null, prompts: null, chats: [], projects: [], skills: [], chat: null, busy: false, status: '', prog: null, abort: null,
   pending: [], preview: null, vp: 'desktop', ratio: '1:1', view: 'chat', proj: null, edit: null, think: new Set(), confirm: null, menu: null,
-  cutting: null, pendingCut: null, storage: null, move: null, wasMoving: false};
+  cutting: null, pendingCut: null, size: null, count: 1, strength: 'mid', upscaling: null, checking: null, pendingUp: null, storage: null, move: null, wasMoving: false};
 
 /* ---------- данные ---------- */
 const models = () => S.st?.ollama.models || [];
@@ -509,7 +525,10 @@ function renderUnder() {
   const c = S.chat, im = imgModel();
   let left = '';
   if (isImg()) {
-    left = Object.entries(RATIO_ICON).map(([k, r]) => `<button class="tbtn ratio ${k === S.ratio ? 'on' : ''}" data-ratio="${k}"><i style="width:${r[0]}px;height:${r[1]}px"></i>${k}</button>`).join('');
+    const ref = S.pending.length > 0;
+    left = `<button class="tbtn on" data-menu="size" title="Размер картинки">${ico('shot')}<span class="lbl">${S.size ? `${S.size[0]}×${S.size[1]}` : S.ratio}</span></button>`
+      + `<button class="tbtn ${S.count > 1 ? 'on' : ''}" data-count title="Сколько вариантов нарисовать за раз">${ico('copy')}<span class="lbl">${S.count} ${plural(S.count, 'вариант', 'варианта', 'вариантов')}</span></button>`
+      + (ref ? `<button class="tbtn on" data-strength title="Насколько можно уйти от картинки-образца">${ico('img')}<span class="lbl full">Образец: ${STRENGTH[S.strength]}</span></button>` : '');
   } else {
     const m = minfo(c.model), p = project(c.project), n = (c.skills || []).filter(id => S.skills.some(s => s.id === id)).length;
     left = (m?.thinking ? `<button class="tbtn ${S.st.settings.think ? 'on' : ''}" data-setting="think" title="Модель думает перед ответом: дольше, но точнее">${ico('spark')}<span class="lbl">Размышлять</span></button>` : '')
@@ -519,9 +538,16 @@ function renderUnder() {
   const label = isImg() ? (im?.title || 'Картинки') : c.model;
   $('#under').innerHTML = left + `<span class="grow"></span><button class="tbtn model" data-menu="model" title="Модель">${'<span class="mw">Модель</span>'}<span class="lbl">${esc(label)}</span>${ico('down', 'caret')}</button>`
     + (S.menu ? menuHtml() : '');
+  const sf = $('#sizeForm');
+  if (sf) sf.onsubmit = e => {
+    e.preventDefault();
+    const w = parseInt($('#sizeW').value, 10), h = parseInt($('#sizeH').value, 10);
+    if (!(w >= 64 && h >= 64 && w <= 8192 && h <= 8192)) return toast('Размер — от 64 до 8192 px по каждой стороне');
+    S.size = [w, h]; S.menu = null; renderUnder();
+  };
   const mn = $('#under .menu');  // в низком окне меню не помещается вниз — открываем вверх
   if (mn && mn.getBoundingClientRect().bottom > innerHeight - 8) mn.classList.add('up');
-  $('#attach').hidden = isImg();
+  $('#attach').title = isImg() ? 'Приложить картинку-образец' : 'Приложить скриншот';
   placeholder();
   renderComposer();
 }
@@ -533,6 +559,12 @@ function placeholder() {
 new ResizeObserver(() => S.chat && placeholder()).observe($('#dockIn'));
 function menuHtml() {
   const c = S.chat;
+  if (S.menu === 'size') {
+    const items = Object.entries(RATIO_ICON).map(([k, r]) => `<button class="tbtn ratio ${!S.size && k === S.ratio ? 'on' : ''}" data-ratio="${k}"><i style="width:${r[0]}px;height:${r[1]}px"></i>${k}</button>`);
+    const pre = SIZES.map(([n, w, h]) => { const on = S.size && S.size[0] === w && S.size[1] === h; return `<button class="it one" data-size="${w}x${h}">${ico(on ? 'check' : 'shot')}<b>${n}</b><span class="dim">${w}×${h}</span></button>`; });
+    return `<div class="menu left"><div class="ratios">${items.join('')}</div><div class="foot">${pre.join('')}</div>`
+      + `<form class="foot sizeform" id="sizeForm"><input class="field" id="sizeW" inputmode="numeric" placeholder="Ширина" value="${S.size ? S.size[0] : ''}"><span>×</span><input class="field" id="sizeH" inputmode="numeric" placeholder="Высота" value="${S.size ? S.size[1] : ''}"><button class="btn" type="submit">Свой размер</button></form></div>`;
+  }
   if (S.menu === 'model') {
     const items = models().map(m => `<button class="it" data-model="${esc(m.name)}">${ico('eye')}<span><b>Дизайнер · ${esc(m.name)}</b><span class="facts">${modelFacts(m)}</span></span>${m.name === c.model ? ico('check', 'check') : ''}</button>`);
     for (const im of S.st.images.models) {
@@ -602,18 +634,28 @@ function imageBody(m, i, last) {
     const cutAct = m.cut ? `<button data-act="cutview" data-m="${i}">${ico(cutShown ? 'img' : 'scissors')}${cutShown ? 'С фоном' : 'Без фона'}</button>`
       : S.cutting && S.cutting.chat === S.chat.id && S.cutting.i === i ? `<span class="status"><i class="dot"></i>Убираю фон…</span>`
       : `<button data-act="cut" data-m="${i}">${ico('scissors')}Убрать фон</button>`;
+    const mine = j => j && j.chat === S.chat.id && j.i === i;
+    const upAct = m.big ? '' : mine(S.upscaling) ? `<span class="status"><i class="dot"></i>Увеличиваю…</span>`
+      : `<button data-act="upscale" data-m="${i}" title="Увеличить вдвое для печати и больших экранов">${ico('ext')}Увеличить ×2</button>`;
+    const chkAct = mine(S.checking) ? `<span class="status"><i class="dot"></i>Дизайнер смотрит…</span>`
+      : `<button data-act="check" data-m="${i}" title="Дизайнер сверит картинку с запросом">${ico('eye')}Проверить</button>`;
     html += `<img class="result ${cutShown ? 'cut' : ''}" src="/files/${n}" ${m.w ? `width="${m.w}" height="${m.h}"` : ''} data-zoom>`
-      + `<div class="acts-row"><button data-act="savepng" data-name="${n}">${ico('save')}Сохранить PNG</button>${cutAct}`
-      + `<button data-act="again" data-m="${i}">${ico('loop')}Ещё вариант</button>`
-      + `<button data-act="copyprompt" data-m="${i}">${ico('copy')}Скопировать описание</button></div>`;
+      + `<div class="acts-row"><button data-act="savepng" data-name="${n}">${ico('save')}Сохранить PNG</button>${cutAct}${upAct}${chkAct}`
+      + `<button data-act="again" data-m="${i}">${ico('loop')}Ещё вариант</button></div>`;
     if (m.cutNeed && !m.cut) html += `<div class="cutneed" data-cutneed="${i}">${cutNeedHtml(i)}</div>`;
+    if (m.upNeed && !m.big) html += `<div class="cutneed" data-upneed="${i}">${upNeedHtml(i)}</div>`;
     if (m.cutError) html += `<div class="err">${ico('warn')}<span>${esc(m.cutError)}</span></div>`;
+    if (m.soft) html += `<div class="acts-row"><span>${ico('warn')}Растянуто до ${m.w}×${m.h} без модели увеличения — скачайте её на странице «Модели», будет резче</span></div>`;
+    if (m.check) html += `<div class="checkres">` + (m.check.error ? `<div class="err">${ico('warn')}<span>${esc(m.check.error)}</span></div>`
+      : m.check.ok ? `<div class="okline">${ico('check')}Дизайнер: картинка соответствует запросу</div>`
+      : `<b style="font-weight:500">Дизайнер нашёл несоответствия</b><ul>${m.check.problems.map(x => `<li>${esc(x)}</li>`).join('')}</ul>`
+        + (m.check.prompt ? `<button class="btn primary" data-act="fix" data-m="${i}">${ico('loop')}Перерисовать с исправлениями</button>` : '')) + `</div>`;
   } else if (last && S.busy) {
     const p = S.prog, pct = p ? Math.floor(p.step / p.steps * 100) : 0;
     const label = !p ? S.status : p.phase === 'load' ? `Загружаю модель картинок · ${pct}%` : `Рисую · шаг ${p.step} из ${p.steps}`;
     html += `<div class="gen"><div class="status"><i class="dot"></i>${esc(label || 'Готовлюсь…')}</div><div class="bar ${p ? '' : 'wait'}"><i style="width:${pct}%"></i></div></div>`;
   }
-  if (m.prompt) html += `<div class="prompt-en">${ico('globe')}<span>${esc(m.prompt)}${m.seed ? ` · seed ${m.seed}` : ''}</span></div>`;
+  if (m.prompt) html += `<div class="prompt-en">${ico('globe')}<span>${esc(m.prompt)}${m.w ? ` · ${m.w}×${m.h}` : ''}${m.seed ? ` · seed ${m.seed}` : ''} <button class="tbtn" style="display:inline-flex;padding:0 4px;vertical-align:-2px" data-act="copyprompt" data-m="${i}" title="Скопировать описание">${ico('copy')}</button></span></div>`;
   return html;
 }
 function cutNeedHtml(i) {
@@ -621,6 +663,38 @@ function cutNeedHtml(i) {
   return `<div class="notice calm">${ico('scissors')}<div>Чтобы убрать фон, один раз скачайте модель удаления фона (≈ ${size(S.st.cutout.size)}). Она работает на процессоре и видеопамять не занимает.`
     + (run ? '' : `<div class="acts"><button class="btn primary" data-cut-install="${i}">${ico('dl')}Скачать и убрать фон</button></div>`)
     + taskHtml(t) + `</div></div>`;
+}
+function upNeedHtml(i) {
+  const t = taskFor('upscaler'), run = t && t.state === 'running';
+  return `<div class="notice calm">${ico('ext')}<div>Чтобы увеличивать картинки, один раз скачайте модель увеличения (≈ ${size(S.st.upscaler.size)}).`
+    + (run ? '' : `<div class="acts"><button class="btn primary" data-up-install="${i}">${ico('dl')}Скачать и увеличить</button></div>`)
+    + taskHtml(t) + `</div></div>`;
+}
+function doneJob(c) { if (S.chat === c) { renderMsgs(true); save(); } else post('/api/chats/' + c.id, c, 'PUT'); }
+async function upscaleImage(i) {
+  const c = S.chat, m = c.messages[i];
+  if (!S.st.upscaler.installed) { m.upNeed = true; return renderMsgs(true); }
+  S.upscaling = {chat: c.id, i}; renderMsgs(true);
+  let r; try { r = await post('/api/upscale', {name: m.images[0], factor: 2}); } catch (e) { r = {error: e.message}; }
+  S.upscaling = null;
+  if (r.need) m.upNeed = true;
+  else if (r.error) toast(r.error);
+  else {
+    const hadCut = !!m.cut;
+    m.base = m.images[0]; m.images = [r.name]; m.w = r.width; m.h = r.height; m.big = true; delete m.upNeed; delete m.cut; delete m.soft;
+    doneJob(c);
+    if (hadCut && S.chat === c) return cutImage(i);
+    return;
+  }
+  doneJob(c);
+}
+async function checkImage(i) {
+  const c = S.chat, m = c.messages[i];
+  S.checking = {chat: c.id, i}; delete m.check; renderMsgs(true);
+  let r; try { r = await post('/api/image/check', {name: m.images[0], request: m.src || '', prompt: m.prompt || ''}); } catch (e) { r = {error: e.message}; }
+  S.checking = null;
+  m.check = r.error ? {error: r.error} : {ok: r.ok, problems: r.problems || [], prompt: r.prompt || ''};
+  doneJob(c);
 }
 async function cutImage(i) {
   const c = S.chat, m = c.messages[i];
@@ -635,7 +709,7 @@ async function cutImage(i) {
 }
 function msgHtml(m, i, last) {
   if (m.role === 'user') {
-    if (m.kind === 'image') return `<div class="msg user"><div class="body img-req">${ico('img')}<span>${esc(m.content)}</span></div></div>`;
+    if (m.kind === 'image') return `<div class="msg user">${(m.images || []).length ? `<div class="thumbs">${m.images.map(n => `<img src="/files/${n}" data-zoom>`).join('')}</div>` : ''}<div class="body img-req">${ico('img')}<span>${esc(m.content)}</span></div></div>`;
     const thumbs = (m.images || []).length ? `<div class="thumbs">${m.images.map(n => `<img src="/files/${n}" data-zoom>`).join('')}</div>` : '';
     if (m.auto) return `<div class="msg user auto">${thumbs}<div class="body">${ico('shot')}Снимок вёрстки (${m.width || 1440} px) отправлен на проверку</div></div>`;
     return `<div class="msg user">${thumbs}${m.content ? `<div class="body">${esc(m.content)}</div>` : ''}</div>`;
@@ -825,6 +899,11 @@ function renderModels() {
     + `<p>Вырезает главный предмет и делает PNG с прозрачным фоном: кнопка «Убрать фон» под картинкой или слова «без фона» в описании. Работает на процессоре — видеопамять остаётся картинкам и Дизайнеру.</p>`
     + `<div class="facts"><span>${ico('disk')}${size(co.size)}</span><span>${ico('chip')}процессор</span><span>${ico('doc')}Apache 2.0</span></div></div>`
     + `<div class="acts">${co.installed || crun ? '' : `<button class="btn" data-task='{"kind":"cutout"}'>${ico('dl')}Скачать</button>`}</div>${taskHtml(tc)}</div>`;
+  const up = st.upscaler, tu = taskFor('upscaler'), urun = tu && tu.state === 'running';
+  h += `<div class="sub">Увеличение</div><div class="row">${ico('ext', up.installed ? 'ok' : '')}<div class="what"><b>${esc(up.title)}</b>${up.installed ? ' <span class="tag">установлено</span>' : ''}`
+    + `<p>Увеличивает картинку вдвое с дорисовкой деталей и доводит баннеры до точного большого размера, например 1920×1080.</p>`
+    + `<div class="facts"><span>${ico('disk')}${size(up.size)}</span><span>${ico('chip')}видеокарта</span></div></div>`
+    + `<div class="acts">${up.installed || urun ? '' : `<button class="btn" data-task='{"kind":"upscaler"}'>${ico('dl')}Скачать</button>`}</div>${taskHtml(tu)}</div>`;
   h += optHtml('translate', 'Переводить русские описания', 'Модель картинок понимает английский. Дизайнер переведёт описание и сразу освободит видеопамять.') + `</div>`;
   h += `<div class="sec"><h2>${ico('book')}Обучение</h2><p class="lead">«В обучение» под ответом Дизайнера сохраняет пример: запрос, скриншот и правильный ответ — его можно поправить. Из этих примеров дообучим модель на ваш вкус.</p>`
     + `<div class="row">${ico('doc')}<div class="what"><b>Сохранено примеров: ${st.dataset}</b><p>${st.dataset >= 300 ? 'Хватит для первого дообучения.' : `Для первого дообучения нужно 300–500 — осталось ${Math.max(0, 300 - st.dataset)}.`}</p></div><div class="acts"><button class="btn quiet" data-folder="dataset">${ico('folder')}Открыть папку</button></div></div></div>`;
@@ -893,6 +972,10 @@ async function refresh() {
     if (!S.menu) renderUnder();
     $('#notice').innerHTML = noticeHtml();
     document.querySelectorAll('[data-cutneed]').forEach(el => { el.innerHTML = cutNeedHtml(+el.dataset.cutneed); });
+    document.querySelectorAll('[data-upneed]').forEach(el => { el.innerHTML = upNeedHtml(+el.dataset.upneed); });
+    if (S.pendingUp && S.st.upscaler.installed && S.chat.id === S.pendingUp.chat && !S.busy) {
+      const i = S.pendingUp.i; S.pendingUp = null; upscaleImage(i);
+    }
     if (S.pendingCut && S.st.cutout.installed && S.chat.id === S.pendingCut.chat && !S.busy) {
       const i = S.pendingCut.i; S.pendingCut = null; cutImage(i);
     }
@@ -980,13 +1063,15 @@ async function sendChat(text, images = [], extra = {}) {
 async function sendImage(text, opts = {}) {
   const c = S.chat;
   if (!c.title) c.title = text.slice(0, 48);
-  c.messages.push({role: 'user', content: text, kind: 'image'});
-  const a = {role: 'assistant', kind: 'image', images: [], prompt: opts.prompt_en || '', src: text, ratio: S.ratio};
+  const size = opts.size !== undefined ? opts.size : S.size, init = opts.init || null, strength = opts.strength || S.strength;
+  c.messages.push({role: 'user', content: text, kind: 'image', images: init ? [init] : []});
+  const a = {role: 'assistant', kind: 'image', images: [], prompt: opts.prompt_en || '', src: text, ratio: S.ratio, size, init, strength};
   c.messages.push(a);
   begin('Готовлюсь…');
   try {
     const r = await api('/api/image', {method: 'POST', signal: S.abort.signal,
-      body: JSON.stringify({prompt: text, ratio: S.ratio, model: S.st.settings.image_model, prompt_en: opts.prompt_en || null})});
+      body: JSON.stringify({prompt: text, ratio: S.ratio, model: S.st.settings.image_model, prompt_en: opts.prompt_en || null,
+        size, count: opts.count || S.count, init, strength})});
     if (!r.ok) throw new Error((await r.json()).error || r.statusText);
     await readStream(r, p => {
       if (p.t === 'status') { S.status = p.d; S.prog = null; }
@@ -995,6 +1080,9 @@ async function sendImage(text, opts = {}) {
       else if (p.t === 'done') {
         a.images = [p.name]; a.prompt = p.prompt; a.seed = p.seed; a.w = p.width; a.h = p.height;
         if (p.cut) { a.cut = p.cut; a.view = 'cut'; }
+        if (p.soft) a.soft = true;
+        (p.names || []).slice(1).forEach((n, k) => c.messages.push({...a, images: [n], seed: p.seed + k + 1,
+          ...(p.cuts ? {cut: p.cuts[k + 1], view: 'cut'} : {})}));
         if (p.cut_need) a.cutNeed = true;
         if (p.cut_error) a.cutError = 'Не получилось убрать фон: ' + p.cut_error;
       }
@@ -1019,7 +1107,7 @@ function addFiles(files) {
   for (const f of files) {
     if (!f.type.startsWith('image/')) continue;
     const rd = new FileReader();
-    rd.onload = async () => { const r = await post('/api/upload', {data: rd.result}); S.pending.push(r.name); renderComposer(); };
+    rd.onload = async () => { const r = await post('/api/upload', {data: rd.result}); if (isImg()) S.pending = [r.name]; else S.pending.push(r.name); renderComposer(); renderUnder(); };
     rd.readAsDataURL(f);
   }
 }
@@ -1028,7 +1116,7 @@ function submit() {
   const inp = $('#input'), text = inp.value.trim(), imgs = S.pending;
   if (!text && !imgs.length) return;
   inp.value = ''; inp.style.height = ''; S.pending = [];
-  if (isImg()) sendImage(text);
+  if (isImg()) { if (!text) { S.pending = imgs; renderComposer(); return toast('Опишите, что нарисовать по образцу'); } sendImage(text, {init: imgs[0]}); renderUnder(); }
   else sendChat(text || 'Разбери этот скриншот.', imgs);
 }
 
@@ -1083,11 +1171,11 @@ function confirmTwice(key, rerender) {
 $('#file').onchange = e => { addFiles(e.target.files); e.target.value = ''; };
 $('#input').oninput = e => { e.target.style.height = ''; e.target.style.height = Math.min(e.target.scrollHeight, 220) + 'px'; renderComposer(); };
 $('#input').onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); if (!S.busy) submit(); } };
-$('#input').onpaste = e => { const f = [...e.clipboardData.files]; if (f.length && !isImg()) { e.preventDefault(); addFiles(f); } };
+$('#input').onpaste = e => { const f = [...e.clipboardData.files]; if (f.length) { e.preventDefault(); addFiles(f); } };
 const pill = $('#pill');
 pill.ondragover = e => { e.preventDefault(); pill.classList.add('drag'); };
 pill.ondragleave = () => pill.classList.remove('drag');
-pill.ondrop = e => { e.preventDefault(); pill.classList.remove('drag'); if (!isImg()) addFiles(e.dataTransfer.files); };
+pill.ondrop = e => { e.preventDefault(); pill.classList.remove('drag'); addFiles(e.dataTransfer.files); };
 document.addEventListener('dragover', e => e.preventDefault());
 document.addEventListener('drop', e => e.preventDefault());
 $('#critique').onclick = critique;
@@ -1099,7 +1187,7 @@ document.addEventListener('keydown', e => {
 });
 
 document.addEventListener('click', async e => {
-  const t = e.target.closest('[data-move-pick],[data-move-ollama],[data-move-go],[data-move-cancel],[data-go],[data-menu],[data-model],[data-image-model],[data-cut-install],[data-set-project],[data-toggle-skill],[data-chat],[data-del],[data-act],[data-zoom],[data-unpin],[data-ratio],[data-vp],[data-setting],[data-task],[data-pull],[data-cancel],[data-url],[data-folder],[data-main-model],[data-main-image],[data-ollama-del],[data-ollama-start],[data-install-images],[data-new-project],[data-open-project],[data-save-project],[data-del-project],[data-new-in],[data-new-skill],[data-edit],[data-save-skill],[data-reset-skill],[data-del-skill],[data-skill-default],.zoom,#send,#attach');
+  const t = e.target.closest('[data-move-pick],[data-move-ollama],[data-move-go],[data-move-cancel],[data-go],[data-menu],[data-model],[data-image-model],[data-cut-install],[data-up-install],[data-size],[data-count],[data-strength],[data-set-project],[data-toggle-skill],[data-chat],[data-del],[data-act],[data-zoom],[data-unpin],[data-ratio],[data-vp],[data-setting],[data-task],[data-pull],[data-cancel],[data-url],[data-folder],[data-main-model],[data-main-image],[data-ollama-del],[data-ollama-start],[data-install-images],[data-new-project],[data-open-project],[data-save-project],[data-del-project],[data-new-in],[data-new-skill],[data-edit],[data-save-skill],[data-reset-skill],[data-del-skill],[data-skill-default],.zoom,#send,#attach');
   if (S.menu && !e.target.closest('.menu') && !(t && t.dataset.menu)) { S.menu = null; renderUnder(); }
   if (!t) return;
   const d = t.dataset;
@@ -1151,10 +1239,19 @@ document.addEventListener('click', async e => {
   if (d.act === 'train') return openTrain(+d.m);
   if (d.act === 'savepng') return saveFile(d.name);
   if (d.act === 'savehtml') return saveHtml();
-  if (d.act === 'again') { if (S.busy) return; const m = S.chat.messages[d.m]; S.ratio = m.ratio || S.ratio; renderUnder(); return sendImage(m.src || '', {prompt_en: m.prompt}); }
+  if (d.act === 'again' || d.act === 'fix') {
+    if (S.busy) return; const m = S.chat.messages[d.m]; S.ratio = m.ratio || S.ratio; S.size = m.size || null; renderUnder();
+    return sendImage(m.src || '', {prompt_en: d.act === 'fix' ? m.check.prompt : m.prompt, size: m.size || null, init: m.init, strength: m.strength, count: 1});
+  }
+  if (d.act === 'upscale') return S.busy || S.upscaling ? null : upscaleImage(+d.m);
+  if (d.act === 'check') return S.busy || S.checking ? null : checkImage(+d.m);
   if (d.zoom !== undefined) { const z = document.createElement('div'); z.className = 'zoom'; z.innerHTML = `<img src="${t.src}">`; document.body.append(z); return; }
-  if (d.unpin) { S.pending.splice(+d.unpin, 1); return renderComposer(); }
-  if (d.ratio) { S.ratio = d.ratio; return renderUnder(); }
+  if (d.unpin) { S.pending.splice(+d.unpin, 1); renderComposer(); return renderUnder(); }
+  if (d.ratio) { S.ratio = d.ratio; S.size = null; S.menu = null; return renderUnder(); }
+  if (d.size) { S.size = d.size.split('x').map(Number); S.menu = null; return renderUnder(); }
+  if (d.count !== undefined) { S.count = S.count === 1 ? 2 : S.count === 2 ? 4 : 1; return renderUnder(); }
+  if (d.strength !== undefined) { S.strength = {close: 'mid', mid: 'free', free: 'close'}[S.strength]; return renderUnder(); }
+  if (d.upInstall) { S.pendingUp = {chat: S.chat.id, i: +d.upInstall}; return startTask({kind: 'upscaler'}); }
   if (d.vp) { S.vp = d.vp; return fitPreview(); }
   if (d.setting) { S.st.settings = await post('/api/settings', {[d.setting]: !S.st.settings[d.setting]}); return S.view === 'models' ? renderModels() : renderUnder(); }
   if (d.task) return startTask(JSON.parse(d.task));

@@ -111,7 +111,7 @@ def state():
         ollama={"installed": bool(ver or ollama.exe()), "running": bool(ver), "version": ver,
                 "models": ollama.models() if ver else [], "recommended": ollama.RECOMMENDED},
         images={"engine": images.engine_status(), "models": images.models(), "ratios": list(images.RATIOS)},
-        cutout=cutout.status(),
+        cutout=cutout.status(), upscaler=images.upscaler_status(),
         settings=settings.load(), tasks=tasks.listing(), dataset=dataset_count(),
         home=str(paths.HOME), browser=(render.find_browser() or "").__str__(),
     )
@@ -184,6 +184,8 @@ def task_start():
         t = tasks.start("pull", f"pull:{name}", name, run)
     elif kind == "engine":
         t = tasks.start("engine", "engine", "Движок картинок", images.install_engine)
+    elif kind == "upscaler":
+        t = tasks.start("upscaler", "upscaler", "Увеличение картинок", images.install_upscaler)
     elif kind == "cutout":
         t = tasks.start("cutout", "cutout", "Удаление фона", cutout.install)
     elif kind == "image_model":
@@ -548,6 +550,23 @@ def api_image():
     mid = body.get("model") or cfg["image_model"]
     seed = body.get("seed")
     want_cut = bool(body.get("cut")) or bool(cutout.WANTS_CUT.search(prompt))
+    count = max(1, min(4, int(body.get("count") or 1)))
+    target = None  # точный размер (баннер): рисуем около 1 Мп в тех же пропорциях, потом приводим
+    try:
+        if body.get("size"):
+            tw, th = int(body["size"][0]), int(body["size"][1])
+            if 64 <= tw <= 8192 and 64 <= th <= 8192:
+                target = (tw, th)
+    except (TypeError, ValueError, IndexError):
+        target = None
+    init = None
+    if body.get("init"):
+        try:
+            init = paths.FILES / safe(body["init"])
+            init = init if init.exists() else None
+        except ValueError:
+            init = None
+    strength = body.get("strength") or "mid"
     IMAGE_CANCEL.clear()
 
     def gen():
@@ -587,7 +606,24 @@ def api_image():
 
             def work():
                 try:
-                    result["info"] = images.generate(mid, final, ratio, paths.FILES / name, events.put, IMAGE_CANCEL, seed)
+                    info = images.generate(mid, final, ratio, paths.FILES / name, events.put, IMAGE_CANCEL, seed,
+                                           size=images.gen_size(*target) if target else None, count=count,
+                                           init=init, strength=strength)
+                    if target:
+                        big = target[0] > info["width"] or target[1] > info["height"]
+                        for i, fn in enumerate(info["files"]):
+                            f = paths.FILES / fn
+                            if big and images.upscaler_status()["installed"]:
+                                events.put({"t": "status", "d": f"Увеличиваю до {target[0]}×{target[1]}…"})
+                                up = paths.TMP / f"up-{fn}"
+                                images.upscale(f, up)
+                                images.fit_exact(up, f, *target)
+                                up.unlink(missing_ok=True)
+                            else:
+                                images.fit_exact(f, f, *target)
+                                info["soft"] = big  # растянуто без модели увеличения — чуть мягче
+                        info["width"], info["height"] = target
+                    result["info"] = info
                 except tasks.Cancelled:
                     result["cancelled"] = True
                 except Exception as e:  # noqa: BLE001
@@ -615,16 +651,19 @@ def api_image():
             yield line(t="error", d=result["error"])
         else:
             extra = {}
+            info = result["info"]
+            files = info.pop("files")
             if want_cut and cutout.status()["installed"]:
                 yield line(t="status", d="Убираю фон…")
                 try:
-                    extra["cut"] = cut_file(name)[0]
+                    extra["cuts"] = [cut_file(f)[0] for f in files]
+                    extra["cut"] = extra["cuts"][0]
                 except Exception as e:  # noqa: BLE001
                     log.exception("Удаление фона упало")
                     extra["cut_error"] = str(e)
             elif want_cut:
                 extra["cut_need"] = True
-            yield line(t="done", name=name, prompt=final, **result["info"], **extra)
+            yield line(t="done", name=files[0], names=files, prompt=final, **info, **extra)
 
     return stream(gen())
 
@@ -652,6 +691,99 @@ def api_cutout():
         log.exception("Удаление фона упало")
         return jsonify(error=f"Не получилось убрать фон: {e}"), 500
     return jsonify(name=cut, **info)
+
+
+@app.post("/api/upscale")
+def api_upscale():
+    """Увеличить картинку ×2 или ×4 (Real-ESRGAN на видеокарте)."""
+    body = request.json or {}
+    factor = 4 if int(body.get("factor") or 2) == 4 else 2
+    if not images.upscaler_status()["installed"]:
+        return jsonify(error="Модель увеличения не скачана", need="upscaler"), 409
+    try:
+        src = paths.FILES / safe(body.get("name", ""))
+    except ValueError:
+        return jsonify(error="Картинка не найдена"), 404
+    if not src.exists():
+        return jsonify(error="Картинка не найдена"), 404
+    if moving() or not gpu_lock.acquire(blocking=False):
+        return jsonify(error="Видеокарта занята — дождитесь ответа или картинки"), 409
+    try:
+        from PIL import Image
+        ollama.unload_all()
+        with Image.open(src) as im:
+            w, h = im.size
+        if max(w, h) * factor > 8192:
+            return jsonify(error="Картинка уже очень большая"), 400
+        dst = paths.FILES / f"{src.stem}-x{factor}.png"
+        up = paths.TMP / f"up-{src.name}"
+        images.upscale(src, up)
+        images.fit_exact(up, dst, w * factor, h * factor)
+        up.unlink(missing_ok=True)
+        return jsonify(name=dst.name, width=w * factor, height=h * factor)
+    except Exception as e:  # noqa: BLE001
+        log.exception("Увеличение упало")
+        return jsonify(error=str(e)), 500
+    finally:
+        gpu_lock.release()
+
+
+def _json_object(text):
+    text = re.sub(r"(?is)^.*?</think>", "", text or "")
+    m = re.search(r"\{.*\}", text, re.S)
+    if not m:
+        raise ValueError("нет JSON")
+    return json.loads(m.group(0))
+
+
+@app.post("/api/image/check")
+def api_image_check():
+    """Дизайнер смотрит на готовую картинку, сравнивает с запросом и предлагает исправленное описание."""
+    body = request.json or {}
+    try:
+        src = paths.FILES / safe(body.get("name", ""))
+    except ValueError:
+        return jsonify(error="Картинка не найдена"), 404
+    if not src.exists():
+        return jsonify(error="Картинка не найдена"), 404
+    cfg = settings.load()
+    if not ollama.ensure_running():
+        return jsonify(error="Ollama не запущена — она нужна, чтобы Дизайнер посмотрел на картинку"), 409
+    vision = [m for m in ollama.models() if m["vision"]]
+    model = next((m["name"] for m in vision if m["name"] == cfg["designer_model"]), vision[0]["name"] if vision else None)
+    if not model:
+        return jsonify(error="Нет модели Дизайнера со зрением — скачайте её на странице «Модели»"), 409
+    if moving() or not gpu_lock.acquire(blocking=False):
+        return jsonify(error="Видеокарта занята — дождитесь ответа или картинки"), 409
+    try:
+        from PIL import Image
+        import io
+        with Image.open(src) as im:  # Дизайнеру хватает 1024 px по длинной стороне
+            im = im.convert("RGB")
+            im.thumbnail((1024, 1024))
+            buf = io.BytesIO()
+            im.save(buf, "JPEG", quality=90)
+        user = f"Запрос человека: {body.get('request') or '—'}\nОписание, по которому рисовала модель: {body.get('prompt') or '—'}"
+        msgs = [{"role": "system", "content": settings.prompt("check")},
+                {"role": "user", "content": user, "images": [base64.b64encode(buf.getvalue()).decode()]}]
+        info = model_info(model)
+        r = ollama.chat(model, msgs, think=False if info and info["thinking"] else None, keep_alive=0, stream=False,
+                        timeout=240, num_ctx=8192)
+        if not r.ok:
+            return jsonify(error=ollama._error_text(r)), 502
+        raw = ((r.json().get("message") or {}).get("content") or "").strip()
+        try:
+            data = _json_object(raw)
+        except ValueError:
+            return jsonify(error="Дизайнер ответил не по форме — попробуйте ещё раз", raw=raw[:400]), 502
+        problems = [str(x).strip() for x in (data.get("problems") or []) if str(x).strip()][:6]
+        fixed = str(data.get("prompt") or "").strip()
+        return jsonify(ok=bool(data.get("ok")) and not problems, problems=problems, prompt=fixed)
+    except Exception as e:  # noqa: BLE001
+        log.exception("Проверка картинки упала")
+        return jsonify(error=str(e)), 500
+    finally:
+        gpu_lock.release()
 
 
 @app.post("/api/image/cancel")

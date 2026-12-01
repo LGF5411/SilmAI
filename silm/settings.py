@@ -11,7 +11,7 @@ DEFAULTS = {
     "translate": True,
     "context_tokens": 16384,
 }
-PROMPT_NAMES = ("designer", "critique", "image")
+PROMPT_NAMES = ("designer", "critique", "image", "check")
 _lock = threading.Lock()
 
 
