@@ -422,7 +422,7 @@ const post = (url, body, method = 'POST') => api(url, {method, body: body === un
 const size = n => { if (!n) return ''; const g = n / 1e9; return g >= 1 ? (g >= 10 ? Math.round(g) : g.toFixed(1)).toString().replace('.', ',') + ' ГБ' : Math.max(1, Math.round(n / 1e6)) + ' МБ'; };
 const plural = (n, a, b, c) => { const m = n % 10, h = n % 100; return m === 1 && h !== 11 ? a : m >= 2 && m <= 4 && (h < 12 || h > 14) ? b : c; };
 const RATIO_ICON = {'1:1': [11, 11], '3:2': [14, 9], '2:3': [9, 14], '16:9': [15, 8], '9:16': [8, 15]};
-const STRENGTH = {scene: 'Предмет не менять, рисовать фон', close: 'Перерисовать близко к образцу', mid: 'Перерисовать по образцу', free: 'Свободно по мотивам образца'};
+const STRENGTH = {edit: 'Править эту картинку по словам', scene: 'Предмет не менять, рисовать фон', close: 'Перерисовать близко к образцу', mid: 'Перерисовать по образцу', free: 'Свободно по мотивам образца'};
 const SIZES = [['Соцсети, превью ссылки', 1200, 628], ['Instagram, пост', 1080, 1350], ['Сторис', 1080, 1920], ['Первый экран сайта', 1920, 1080], ['Баннер сайта', 1600, 600]];
 const BUILTIN = [
   {id: 'designer', icon: 'eye', name: 'Дизайнер — основные правила', note: 'Характер и вкус Дизайнера. Действуют всегда.'},
@@ -434,7 +434,7 @@ const BUILTIN = [
 ];
 const S = {st: null, prompts: null, chats: [], projects: [], skills: [], chat: null, busy: false, status: '', prog: null, abort: null,
   pending: [], preview: null, vp: 'desktop', ratio: '1:1', view: 'chat', proj: null, edit: null, think: new Set(), confirm: null, menu: null,
-  cutting: null, pendingCut: null, reply: null, noReply: false, size: null, count: 1, strength: 'scene', upscaling: null, checking: null, pendingUp: null, storage: null, move: null, wasMoving: false};
+  cutting: null, pendingCut: null, reply: null, noReply: false, size: null, count: 1, strength: 'edit', upscaling: null, checking: null, pendingUp: null, storage: null, move: null, wasMoving: false};
 
 /* ---------- данные ---------- */
 const models = () => S.st?.ollama.models || [];
@@ -535,7 +535,7 @@ function renderUnder() {
     const ref = S.pending.length > 0;
     left = `<button class="tbtn on" data-menu="size" title="Размер картинки">${ico('shot')}<span class="lbl">${S.size ? `${S.size[0]}×${S.size[1]}` : S.ratio}</span></button>`
       + `<button class="tbtn ${S.count > 1 ? 'on' : ''}" data-count title="Сколько вариантов нарисовать за раз">${ico('copy')}<span class="lbl">${S.count} ${plural(S.count, 'вариант', 'варианта', 'вариантов')}</span></button>`
-      + (ref ? `<button class="tbtn on" data-strength title="Что делать с приложенной картинкой — нажмите, чтобы сменить">${ico('img')}<span class="lbl full">${STRENGTH[S.strength]}</span></button>` : '');
+      + (ref ? `<button class="tbtn on" data-strength title="Что делать с приложенной картинкой — нажмите, чтобы сменить">${ico('img')}<span class="lbl full">${STRENGTH[refMode()]}</span></button>` : '');
   } else {
     const m = minfo(c.model), p = project(c.project), n = (c.skills || []).filter(id => S.skills.some(s => s.id === id)).length;
     left = (m?.thinking ? `<button class="tbtn ${S.st.settings.think ? 'on' : ''}" data-setting="think" title="Модель думает перед ответом: дольше, но точнее">${ico('spark')}<span class="lbl">Размышлять</span></button>` : '')
@@ -566,6 +566,9 @@ function placeholder() {
 new ResizeObserver(() => S.chat && placeholder()).observe($('#dockIn'));
 /* к какой картинке относится следующее сообщение: выбранной кнопкой «Ответить» или последней в чате */
 const shown = m => (m.cut && m.view !== 'orig') ? m.cut : m.images[0];
+/* что делать с приложенной картинкой: есть модель правки — по умолчанию правим её по словам */
+const editorReady = () => !!S.st.images.models.find(x => x.id === 'klein')?.installed && S.st.images.engine.installed;
+const refMode = () => S.strength === 'edit' && !editorReady() ? 'scene' : S.strength;
 function replyTarget() {
   if (!S.chat || !isImg() || S.pending.length) return null;
   const ms = S.chat.messages, ok = i => ms[i] && ms[i].role === 'assistant' && ms[i].kind === 'image' && ms[i].images?.length;
@@ -1092,7 +1095,8 @@ async function sendImage(text, opts = {}) {
   const c = S.chat;
   if (!c.title) c.title = text.slice(0, 48);
   const size = opts.size !== undefined ? opts.size : S.size;
-  let init = opts.init || null, strength = opts.strength || S.strength, prev = null, edit = opts.edit || null;
+  let init = opts.init || null, strength = opts.strength || refMode(), prev = null, edit = opts.edit || null;
+  if (init && strength === 'edit' && !opts.prompt_en) { edit = init; init = null; }  // приложенную картинку правим по словам
   if (!opts.prompt_en && opts.reply != null) {  // правка выбранной (или последней) картинки
     const last = c.messages[opts.reply];
     prev = {request: last.src || '', prompt: last.prompt || ''};
@@ -1291,7 +1295,7 @@ document.addEventListener('click', async e => {
   if (d.ratio) { S.ratio = d.ratio; S.size = null; S.menu = null; return renderUnder(); }
   if (d.size) { S.size = d.size.split('x').map(Number); S.menu = null; return renderUnder(); }
   if (d.count !== undefined) { S.count = S.count === 1 ? 2 : S.count === 2 ? 4 : 1; return renderUnder(); }
-  if (d.strength !== undefined) { S.strength = {scene: 'close', close: 'mid', mid: 'free', free: 'scene'}[S.strength]; return renderUnder(); }
+  if (d.strength !== undefined) { S.strength = {edit: 'scene', scene: 'close', close: 'mid', mid: 'free', free: editorReady() ? 'edit' : 'scene'}[refMode()]; return renderUnder(); }
   if (d.upInstall) { S.pendingUp = {chat: S.chat.id, i: +d.upInstall}; return startTask({kind: 'upscaler'}); }
   if (d.vp) { S.vp = d.vp; return fitPreview(); }
   if (d.setting) { S.st.settings = await post('/api/settings', {[d.setting]: !S.st.settings[d.setting]}); return S.view === 'models' ? renderModels() : renderUnder(); }

@@ -309,6 +309,21 @@ with sync_playwright() as p:
            "-r" in args and args[args.index("-r") + 1].endswith(src_name) and "klein" in args[args.index("--diffusion-model") + 1]
            and args[args.index("--steps") + 1] == "4" and im.size == (1600, 600), f"{im.size} {args[:12]}")
     ok("Дизайнер пишет инструкцию правки", "image editing model" in last["system"])
+    # приложенная картинка при установленной модели правки — тоже правка по словам
+    pg.set_input_files("#file", f"{HOME}/files/{src_name}")
+    pg.wait_for_selector("[data-strength]")
+    ok("в новом окне режим по умолчанию — правка", pg.evaluate("editorReady() && (() => { const k = S.strength; S.strength = 'edit'; const r = refMode(); S.strength = k; return r; })()") == "edit")
+    for _ in range(5):
+        if "Править эту картинку" in pg.inner_text("[data-strength]"):
+            break
+        pg.click("[data-strength]")
+    ok("режим «Править эту картинку по словам» есть в переключателе", "Править эту картинку" in pg.inner_text("[data-strength]"))
+    n_ai = pg.locator(".msg.ai").count()
+    pg.fill("#input", "можешь на телефон добавить глянца?")
+    pg.keyboard.press("Enter")
+    pg.wait_for_function(f"document.querySelectorAll('.msg.ai').length > {n_ai} && !S.busy", timeout=90000)
+    args = json.loads(open("/tmp/fake-sd-args.log", encoding="utf-8").read().splitlines()[-1])
+    ok("приложенная картинка ушла модели правки", "-r" in args and "klein" in args[args.index("--diffusion-model") + 1])
     pg.click("[data-noreply]")
     ok("крестик у метки — следующая картинка новая", pg.locator(".replychip").count() == 0)
     pg.click("[data-menu=size]")
