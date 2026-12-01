@@ -84,6 +84,7 @@
 - размеры, варианты, образец, увеличение → `silm/images.py` (gen_size, fit_exact, upscale, generate); проверка картинки → server.py `api_image_check`, `prompts/check.txt`; в index.html — меню `size`, upscaleImage, checkImage, `data-act=upscale|check|fix`
 - видео → `images.py` (CATALOG["video"], VIDEO_QUALITY, video_size), server.py `api_video` + MOTION; index.html — sendVideo, videoBody, `data-act=animate|vagain`, `data-vq`
 - удаление фона → `silm/cutout.py` (MODEL, WANTS_CUT, cut, refine_foreground); в server.py — cut_file, /api/cutout, автовырезание в api_image; в index.html — cutImage, cutNeedHtml, `data-act=cut|cutview`
+- ручная проверка на его ПК → `TESTING.md` (тесты 1–13, главные 1, 4, 7, 8, 10)
 - проверки → `tests/`: fake_ollama.py (лог с system), fake_sd_cli.py (пишет ключи в /tmp/fake-sd-args.log, «plain background» → ёлка на светлом фоне), mirror.py, dev_server.py, ui_flow.py
 
 ## Как проверять (без видеокарты)
@@ -96,6 +97,8 @@ SILM_HOME=/tmp/x python run.py --selftest                      # то же, чт
 ```
 
 ## Журнал (новое сверху)
+- 2026-12-01 ! изм TESTING.md — 13 ручных тестов для RTX 4070 (Turbo, текст, «Проверить», размеры/увеличение, варианты, без фона, предмет в сцене, Editor, видео, Дизайнер); Андрий отвечает номерами
+- 2026-12-01 отзыв: «придумай промты для проверки»
 - 2026-12-01 тест ✓ v0.8.0: ui_flow 65/65 (подсказка → скачивание → «Оживить» → ключи vid_gen/-i без --strength/1280×704/121 кадр/30 шагов/--vae-tiling, .webm играет в ленте). Не проверено: настоящий Wan на 12 ГБ (память на 720p, время), формат прогресса vid_gen
 - 2026-12-01 фикс ✓ чат с видео открывался без предпросмотра вёрстки → поиск последнего текстового ответа по `!m.kind`
 - 2026-12-01 ! изм v0.8.0: CATALOG["video"], video_size, `steps`/`extra` в images.generate, /api/video; index.html — «Оживить», videoBody, sendVideo, метка «Видео из этой картинки», качество
