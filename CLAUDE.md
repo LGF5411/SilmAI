@@ -113,6 +113,7 @@ SILM_HOME=/tmp/x python run.py --selftest                      # то же, чт
 Обучение (tests/train_flow.py): dev_server с `SILM_HOME=/tmp/silm-tr FAKE_TRAINER=1 FAKE_TRAIN_DELAY=0.4` (установка подменена, run.py = tests/fake_trainer.py); после правки tests/fake_sd_cli.py пересобрать /tmp/mirror/sd-engine.zip
 
 ## Журнал (новое сверху)
+- 2026-12-01 ! тест ✓ сборка 0.9.1 на Windows, выпуск v0.9.1 (run 46751149557)
 - 2026-12-01 тест ✓ 0.9.1: train_flow 16/16 (поддельная нехватка видеопамяти на 0 % → повтор с 0,5, уровень запомнен, «Продолжить» сразу с 0,5); `--selftest` 7/7
 - 2026-12-01 ! фикс 0.9.1: trainer.job(offload) — layer_offloading, TE 1.0, модель OFFLOAD по попыткам; понятнее текст при окончательной нехватке
 - 2026-12-01 !! тест ✓/✗ (Андрий, 0.9.0): установка обучения на Windows прошла (torch 2.13.0+cu130, RTX 4070), Z-Image-Turbo скачалась (≈ 20 ГБ, до 100 МБ/с), 54 фото подписаны, латенты в кэше; ✗ OOM на кэше подписей (Qwen3 qfloat8 на видеокарте, «26.11 GiB allocated», при свободных 12 ГБ)
