@@ -14,6 +14,12 @@ out = os.path.join(proc["training_folder"], name)
 os.makedirs(out, exist_ok=True)
 with open("/tmp/fake-train-job.json", "w", encoding="utf-8") as f:
     json.dump(cfg, f, ensure_ascii=False)
+if os.environ.get("FAKE_TRAIN_OOM") and proc["model"].get("layer_offloading_transformer_percent", 1.0) < 0.5:
+    with open("/tmp/fake-train-oom.log", "a", encoding="utf-8") as f:
+        f.write(json.dumps(proc["model"]) + "\n")
+    print("Caching text_embeddings for dataset", flush=True)
+    print("torch.OutOfMemoryError: CUDA out of memory. Tried to allocate 48.00 MiB.", flush=True)
+    sys.exit(1)
 done = [int(m.group(1)) for p in glob.glob(os.path.join(out, f"{name}_*.safetensors"))
         if (m := re.search(r"_(\d{9})\.safetensors$", p))]
 start = max(done, default=0)

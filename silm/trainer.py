@@ -38,6 +38,11 @@ IMAGE_EXT = (".jpg", ".jpeg", ".png", ".webp", ".bmp")
 LENGTHS = {"short": 1500, "normal": 2500, "long": 3500}
 MIN_PHOTOS, MAX_PHOTOS = 5, 150
 STRENGTH = 0.85  # сила стиля при рисовании
+# Видеопамять 12 ГБ: текстовый кодировщик (Qwen3-4B) всегда держим в оперативной памяти и подаём на видеокарту по слоям,
+# саму модель — целиком на видеокарте; если всё равно не хватило — следующая попытка выгружает и её часть.
+# Без этого на RTX 4070 кэш подписей упал: PyTorch занял 26 ГБ (12 видеопамяти + общая память Windows).
+OFFLOAD = (0.0, 0.5, 1.0)  # доля слоёв модели в оперативной памяти — по попыткам
+OOM = re.compile(r"out of memory|OutOfMemoryError|CUDA error: out of memory", re.I)
 SLUG = re.compile(r"[^a-z0-9]+")
 TRANSLIT = str.maketrans({"а": "a", "б": "b", "в": "v", "г": "g", "д": "d", "е": "e", "ё": "e", "ж": "zh", "з": "z",
                           "и": "i", "й": "y", "к": "k", "л": "l", "м": "m", "н": "n", "о": "o", "п": "p", "р": "r",
@@ -273,8 +278,9 @@ def _run(task, cmd, cwd, on_line, log_path=None):
 def _why(tail, default):
     """Понятная причина по последним строкам вывода."""
     text = "\n".join(tail)
-    if re.search(r"out of memory|OutOfMemoryError|CUDA error: out of memory", text, re.I):
-        return "Не хватило видеопамяти. Закройте игры и программы, которые используют видеокарту, и запустите снова."
+    if OOM.search(text):
+        return ("Не хватило видеопамяти даже в самом экономном режиме. Закройте программы, которые используют "
+                "видеокарту (игры, браузер с видео), и запустите снова.")
     if no_space(text):
         return "На диске закончилось место."
     if re.search(r"(ConnectionError|ReadTimeout|Max retries exceeded|getaddrinfo failed|SSLError)", text):
@@ -484,8 +490,9 @@ def prepare(task, name, folder, trigger, designer_model):
 
 # ---------- обучение ----------
 
-def job(name, dataset, steps, trigger):
-    """Задание AI Toolkit: Z-Image Turbo + адаптер v2, настройки для видеокарты 12 ГБ."""
+def job(name, dataset, steps, trigger, offload=0.0):
+    """Задание AI Toolkit: Z-Image Turbo + адаптер v2, настройки для видеокарты 12 ГБ (offload — доля слоёв модели
+    в оперативной памяти; текстовый кодировщик там всегда)."""
     return {
         "job": "extension",
         "config": {
@@ -513,6 +520,8 @@ def job(name, dataset, steps, trigger):
                 "logging": {"log_every": 1, "use_ui_logger": False},
                 "model": {"name_or_path": BASE_REPO, "arch": "zimage:turbo", "quantize": True, "qtype": "qfloat8",
                           "quantize_te": True, "qtype_te": "qfloat8", "low_vram": True,
+                          "layer_offloading": True, "layer_offloading_text_encoder_percent": 1.0,
+                          "layer_offloading_transformer_percent": offload,
                           "assistant_lora_path": ADAPTER, "model_kwargs": {}},
             }],
         },
@@ -575,7 +584,19 @@ def train(task, spec, gpu_lock, designer_model):
             task.progress(task.done, steps, state["text"])
         out_dir = paths.TRAIN / "output" / name
         out_dir.mkdir(parents=True, exist_ok=True)
-        code, tail = _run(task, [venv_python(), "run.py", jp], toolkit(), on_line, out_dir / "silm-train.log")
+        ds = paths.TRAIN / "datasets" / name
+        first = min(int((_read_json(paths.TRAIN / "offload.json") or {}).get("level", 0)), len(OFFLOAD) - 1)
+        for attempt in range(first, len(OFFLOAD)):  # уровень, который уже понадобился на этой видеокарте, — сразу
+            part = OFFLOAD[attempt]
+            jp.write_text(json.dumps(job(name, ds, steps, trigger, part), ensure_ascii=False, indent=2), "utf-8")
+            code, tail = _run(task, [venv_python(), "run.py", jp], toolkit(), on_line, out_dir / "silm-train.log")
+            if code == 0 or not OOM.search("\n".join(tail)) or attempt == len(OFFLOAD) - 1:
+                break
+            (paths.TRAIN / "offload.json").write_text(json.dumps({"level": attempt + 1}), "utf-8")
+            log.warning("Обучение %s: не хватило видеопамяти — пробую, вынеся %d %% модели в оперативную память",
+                        name, round(OFFLOAD[attempt + 1] * 100))
+            state["text"] = "Не хватило видеопамяти — пробую экономнее: часть модели в оперативной памяти"
+            task.progress(task.done, steps, state["text"])
     finally:
         gpu_lock.release()
     final = paths.TRAIN / "output" / name / f"{name}.safetensors"

@@ -34,7 +34,7 @@ for i in range(8):
     Image.new("RGB", (900 + i * 10, 640), (40 + i * 20, 120, 160 - i * 10)).save(f"{PHOTOS}/IMG_{i:04d}.jpg", quality=90)
 Image.new("RGB", (200, 150), (0, 0, 0)).save(f"{PHOTOS}/tiny.png")
 open(f"{PHOTOS}/notes.txt", "w").write("не фото")
-for f in ("/tmp/fake-train-job.json", "/tmp/fake-train-starts.log", "/tmp/fake-sd-args.log"):
+for f in ("/tmp/fake-train-job.json", "/tmp/fake-train-starts.log", "/tmp/fake-sd-args.log", "/tmp/fake-train-oom.log"):
     if os.path.exists(f):
         os.remove(f)
 
@@ -90,6 +90,11 @@ with sync_playwright() as p:
        and pr["model"]["quantize"] and pr["model"]["low_vram"] and pr["train"]["steps"] == 1500
        and pr["datasets"][0]["resolution"] == [512, 768] and pr["network"]["linear"] == 16
        and pr["trigger_word"] == f"silm_{NAME}")
+    oom = [json.loads(l) for l in open("/tmp/fake-train-oom.log")] if os.path.exists("/tmp/fake-train-oom.log") else []
+    ok("нехватка видеопамяти: кодировщик в оперативной памяти, вторая попытка выносит половину модели",
+       len(oom) == 1 and oom[0]["layer_offloading"] and oom[0]["layer_offloading_text_encoder_percent"] == 1.0
+       and oom[0]["layer_offloading_transformer_percent"] == 0.0
+       and pr["model"]["layer_offloading_transformer_percent"] == 0.5, str(oom)[:160])
     ds = f"{HOME}/train/datasets/{NAME}"
     caps = sorted(f for f in os.listdir(ds) if f.endswith(".txt"))
     ok("набор: 8 фото (маленькое и не-фото пропущены) с подписями от Дизайнера", len(caps) == 8
