@@ -115,6 +115,31 @@ def cut(src, dst):
     return {"width": w, "height": h, "covered": round(covered, 3)}
 
 
+def place(obj_rgba, bg_path, out_path, height=0.64, width=0.62):
+    """«Предмет в сцене»: вырезанный предмет ставится по центру нарисованного фона пиксель в пиксель
+    (только масштаб), под ним — мягкая тень, чтобы он «парил», а не выглядел наклейкой."""
+    import numpy as np
+    from PIL import Image, ImageFilter
+
+    with Image.open(obj_rgba) as o, Image.open(bg_path) as b:
+        obj, bg = o.convert("RGBA"), b.convert("RGBA")
+    alpha = np.asarray(obj.getchannel("A"))
+    ys, xs = np.where(alpha > 24)
+    if not len(xs) or (xs.max() - xs.min()) < 8 or (ys.max() - ys.min()) < 8:
+        raise RuntimeError("Не нашёл предмет на образце — нужен снимок, где предмет хорошо отделяется от фона")
+    obj = obj.crop((int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1))
+    k = min(bg.height * height / obj.height, bg.width * width / obj.width)
+    obj = obj.resize((max(1, round(obj.width * k)), max(1, round(obj.height * k))), Image.LANCZOS)
+    x, y = (bg.width - obj.width) // 2, (bg.height - obj.height) // 2
+    blur = max(6, bg.height // 28)
+    shadow = Image.new("RGBA", bg.size, (0, 0, 0, 0))
+    mask = obj.getchannel("A").point(lambda v: int(v * 0.38))
+    shadow.paste((10, 14, 20, 255), (x + blur // 3, y + blur), mask)
+    bg = Image.alpha_composite(bg, shadow.filter(ImageFilter.GaussianBlur(blur)))
+    bg.alpha_composite(obj, (x, y))
+    bg.convert("RGB").save(out_path, "PNG")
+
+
 def unload():
     global _session
     with _lock:

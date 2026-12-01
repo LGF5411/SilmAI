@@ -227,7 +227,10 @@ with sync_playwright() as p:
     pg.click("[data-count]")
     pg.set_input_files("#file", f"{HOME}/files/" + pg.get_attribute("img.result >> nth=0", "src").split("/")[-1])
     pg.wait_for_selector("[data-strength]")
-    pg.click("[data-strength]")
+    ok("с образцом по умолчанию — «предмет не менять»", "Предмет не менять" in pg.inner_text("[data-strength]"))
+    for _ in range(3):
+        pg.click("[data-strength]")
+    ok("режим «свободно по мотивам»", "Свободно" in pg.inner_text("[data-strength]"))
     time.sleep(0.3)
     pg.screenshot(path=f"{OUT}/18c-under-row.png")
     n_before = pg.locator("img.result").count()
@@ -250,10 +253,40 @@ with sync_playwright() as p:
         ok("увеличение ×2 → 3840×2160", im.size == (3840, 2160), str(im.size))
     time.sleep(0.3)
     pg.screenshot(path=f"{OUT}/18d-variants-upscaled.png")
+    pg.click("[data-count]")
+    pg.click("[data-count]")
+
+    # --- предмет в сцене: ёлка с образца остаётся пиксель в пиксель, рисуется только фон; затем уточнение словами
+    tree = pg.evaluate("S.chat.messages.find(m => m.cut && (m.src || '').includes('Ёлка')).images[0]")
+    pg.click("[data-menu=size]")
+    pg.click("[data-size='1600x600']")
+    pg.set_input_files("#file", f"{HOME}/files/{tree}")
+    pg.wait_for_selector("[data-strength]")
+    pg.click("[data-strength]")  # свободно → предмет не менять
+    ok("режим «предмет не менять»", "Предмет не менять" in pg.inner_text("[data-strength]"))
+    n_ai = pg.locator(".msg.ai").count()
+    pg.fill("#input", "Ёлка парит по центру, сзади природа")
+    pg.keyboard.press("Enter")
+    pg.wait_for_function(f"document.querySelectorAll('.msg.ai').length > {n_ai} && !S.busy", timeout=90000)
+    args = json.loads(open("/tmp/fake-sd-args.log", encoding="utf-8").read().splitlines()[-1])
+    name = pg.get_attribute(".msg.ai >> nth=-1 >> img.result", "src").split("/")[-1]
+    with _I.open(f"{HOME}/files/{name}") as im:
+        px = im.convert("RGB").getpixel((800, 330))
+        ok("предмет в сцене: ёлка в центре баннера 1600×600, образец движку не уходит",
+           im.size == (1600, 600) and "-i" not in args and px[1] > px[0] + 30 and px[1] > px[2] + 20, f"{im.size} {px}")
+    sysmsg = [e for e in jget("http://127.0.0.1:18434/log") if e.get("stream") is False][-1]["system"]
+    ok("Дизайнеру сказано описывать только фон", "ONLY the scene behind" in sysmsg)
+    time.sleep(0.3)
+    pg.screenshot(path=f"{OUT}/18e-scene.png")
+    n_ai = pg.locator(".msg.ai").count()
+    pg.fill("#input", "сделай фон зимним")
+    pg.keyboard.press("Enter")
+    pg.wait_for_function(f"document.querySelectorAll('.msg.ai').length > {n_ai} && !S.busy", timeout=90000)
+    last = [e for e in jget("http://127.0.0.1:18434/log") if e.get("stream") is False][-1]
+    ok("уточнение: прошлый запрос и описание ушли Дизайнеру, предмет тот же",
+       "continuing work on an earlier picture" in last["system"] and pg.evaluate("(ms => ms[ms.length - 1].scene && ms[ms.length - 1].init === ms[ms.length - 3].init)(S.chat.messages)"))
     pg.click("[data-menu=size]")
     pg.click("[data-ratio='3:2']")
-    pg.click("[data-count]")
-    pg.click("[data-count]")
 
     # --- Z-Image Turbo: выбор в меню, скачивание трёх файлов, свои ключи движка
     pg.click("[data-menu=model]")

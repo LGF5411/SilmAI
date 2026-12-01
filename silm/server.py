@@ -522,14 +522,29 @@ def chat():
 
 # ---------- Картинки ----------
 
-def translate(text, cfg):
-    """Перевести описание на английский через Дизайнера и сразу выгрузить модель."""
+FOLLOW_UP = """
+
+The user is continuing work on an earlier picture. You get the previous request, the previous prompt and a new message.
+If the new message corrects or refines the earlier picture (moves, removes, replaces or adds something, changes colour, light, background or style), write the FULL updated prompt for the whole picture with that correction applied, keeping everything else.
+If the new message clearly asks for a different, unrelated picture, ignore the previous one."""
+SCENE = """
+
+IMPORTANT — the main object comes from the user's own photo and will be pasted, unchanged, in the centre of the picture afterwards.
+Describe ONLY the scene behind and around it: place, landscape, sky, light, colours, mood, style. Never mention the object itself or any similar object (no phone, product, device, bottle or box), no people holding things, no frames or screens. Ask for calm, uncluttered space in the centre of the frame and a clear horizon or depth behind it."""
+
+
+def translate(text, cfg, prev=None, scene=False):
+    """Описание для модели картинок через Дизайнера (перевод, правка прошлой картинки, фон для предмета в сцене)."""
     names = [m["name"] for m in ollama.models()]
     model = cfg["designer_model"] if cfg["designer_model"] in names else (names[0] if names else None)
     if not model:
         raise RuntimeError("нет языковой модели")
     info = model_info(model)
-    msgs = [{"role": "system", "content": settings.prompt("image")}, {"role": "user", "content": text}]
+    system = settings.prompt("image") + (FOLLOW_UP if prev else "") + (SCENE if scene else "")
+    if prev:
+        text = (f"Previous request: {prev.get('request') or '—'}\nPrevious prompt: {prev.get('prompt') or '—'}\n"
+                f"New message: {text}")
+    msgs = [{"role": "system", "content": system}, {"role": "user", "content": text}]
     r = ollama.chat(model, msgs, think=False if info and info["thinking"] else None, keep_alive=0,
                     stream=False, timeout=180, num_ctx=4096)
     if not r.ok:
@@ -567,6 +582,10 @@ def api_image():
         except ValueError:
             init = None
     strength = body.get("strength") or "mid"
+    scene = bool(body.get("scene")) and init is not None  # предмет с образца остаётся как есть, рисуется только фон
+    prev = body.get("prev") if isinstance(body.get("prev"), dict) and (body["prev"].get("prompt") or body["prev"].get("request")) else None
+    if scene:
+        want_cut = False
     IMAGE_CANCEL.clear()
 
     def gen():
@@ -582,15 +601,30 @@ def api_image():
         final = prompt
         if body.get("prompt_en"):
             final = body["prompt_en"]
-        elif cfg["translate"] and CYRILLIC.search(prompt):
-            yield line(t="status", d="Перевожу описание через Дизайнера…")
+        elif scene or prev or (cfg["translate"] and CYRILLIC.search(prompt)):
+            yield line(t="status", d="Дизайнер уточняет, что менять…" if prev else "Дизайнер пишет описание фона…" if scene
+                       else "Перевожу описание через Дизайнера…")
             try:
                 if not ollama.ensure_running():
                     raise RuntimeError("Ollama не запущена")
-                final = translate(prompt, cfg)
+                final = translate(prompt, cfg, prev, scene)
             except Exception as e:  # noqa: BLE001
                 log.warning("Перевод не вышел: %s", e)
-                yield line(t="status", d="Перевести не получилось — рисую по исходному описанию")
+                yield line(t="status", d="Дизайнер не ответил — рисую по исходному описанию")
+        obj = None
+        if scene:
+            if not cutout.status()["installed"]:
+                yield line(t="error", d="Чтобы оставить ваш предмет как есть, нужна модель удаления фона — скачайте её на странице «Модели» (179 МБ).")
+                return
+            try:
+                yield line(t="status", d="Вырезаю предмет с вашего снимка…")
+                obj = paths.FILES / f"{init.stem}-cut.png"
+                if not obj.exists():
+                    cutout.cut(init, obj)
+            except Exception as e:  # noqa: BLE001
+                log.exception("Не вырезался предмет")
+                yield line(t="error", d=f"Не получилось вырезать предмет: {e}")
+                return
         if want_cut and not ("plain" in final.lower() and "background" in final.lower()):
             final = final.rstrip(" .,") + ", isolated on a plain light grey seamless studio background"
         yield line(t="prompt", d=final)
@@ -608,7 +642,7 @@ def api_image():
                 try:
                     info = images.generate(mid, final, ratio, paths.FILES / name, events.put, IMAGE_CANCEL, seed,
                                            size=images.gen_size(*target) if target else None, count=count,
-                                           init=init, strength=strength)
+                                           init=None if scene else init, strength=strength)
                     if target:
                         big = target[0] > info["width"] or target[1] > info["height"]
                         for i, fn in enumerate(info["files"]):
@@ -623,6 +657,11 @@ def api_image():
                                 images.fit_exact(f, f, *target)
                                 info["soft"] = big  # растянуто без модели увеличения — чуть мягче
                         info["width"], info["height"] = target
+                    if obj is not None:
+                        events.put({"t": "status", "d": "Ставлю ваш предмет в сцену…"})
+                        for fn in info["files"]:
+                            cutout.place(obj, paths.FILES / fn, paths.FILES / fn)
+                        info["scene"] = True
                     result["info"] = info
                 except tasks.Cancelled:
                     result["cancelled"] = True
