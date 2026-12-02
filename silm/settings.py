@@ -8,6 +8,7 @@ DEFAULTS = {
     "designer_model": "qwen3.5:9b",
     "image_model": "sdxl",
     "image_style": "",
+    "style_strength": 0.6,  # сила своего стиля: 0,4 слабо · 0,6 средне · 0,85 сильно
     "think": True,
     "translate": True,
     "scene_blend": True,

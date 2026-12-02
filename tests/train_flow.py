@@ -137,7 +137,7 @@ with sync_playwright() as p:
     args = json.loads([l for l in log if l.startswith("[")][-1])
     prompt = json.loads([l for l in log if l.startswith("PROMPT ")][-1][7:])
     ok("sd-cli получил папку стилей", "--lora-model-dir" in args and args[args.index("--lora-model-dir") + 1].endswith("models/loras"))
-    ok("в описании слово-ключ и <lora:…:0.85>", prompt.startswith(f"silm_{NAME}, ") and prompt.endswith(f"<lora:{NAME}:0.85>"), prompt[:120])
+    ok("в описании слово-ключ и <lora:…:0.6>", prompt.startswith(f"silm_{NAME}, ") and prompt.endswith(f"<lora:{NAME}:0.6>"), prompt[:120])
 
     # 5. удаление стиля
     pg.click(".nav [data-go=models]")

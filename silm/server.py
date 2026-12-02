@@ -852,7 +852,7 @@ def api_image():
     style = None  # свой стиль (LoRA) — только для SilmAI Turbo
     if mid == "zimage":
         style = trainer.style(body["style"] if isinstance(body.get("style"), str) else cfg.get("image_style", ""))
-    lora = {"name": style["name"], "trigger": style["trigger"], "strength": trainer.STRENGTH} if style else None
+    lora = {"name": style["name"], "trigger": style["trigger"], "strength": min(1.0, max(0.2, float(cfg.get("style_strength") or trainer.STRENGTH)))} if style else None
     IMAGE_CANCEL.clear()
 
     def gen():

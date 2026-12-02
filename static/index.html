@@ -615,7 +615,9 @@ function menuHtml() {
   if (S.menu === 'style') {
     const cur = curStyle();
     const items = styles().map(x => `<button class="it" data-set-style="${esc(x.name)}">${ico('wand')}<span><b>${esc(x.title)}</b><span class="facts">${x.photos ? `<span>${ico('img')}${x.photos} фото</span>` : ''}<span>${ico('chip')}${x.steps || '—'} шагов</span></span></span>${cur && cur.name === x.name ? ico('check', 'check') : ''}</button>`);
-    return `<div class="menu left">${items.join('')}<button class="it" data-set-style="">${ico('x')}<span><b>Без стиля</b></span>${cur ? '' : ico('check', 'check')}</button>`
+    const ss = +S.st.settings.style_strength || 0.6;
+    const force = cur ? `<div class="foot">${[[0.4, 'Слабо'], [0.6, 'Средне'], [0.85, 'Сильно']].map(([v, t]) => `<button class="it" data-style-strength="${v}" title="Насколько сильно стиль меняет картинку. Слабее — ближе к обычной фотографии">${ico('wand')}<span><b>${t}</b></span>${Math.abs(ss - v) < 0.01 ? ico('check', 'check') : ''}</button>`).join('')}</div>` : '';
+    return `<div class="menu left">${items.join('')}<button class="it" data-set-style="">${ico('x')}<span><b>Без стиля</b></span>${cur ? '' : ico('check', 'check')}</button>${force}`
       + `<div class="foot"><button class="it" data-go="models">${ico('plus')}Обучить новый стиль</button></div></div>`;
   }
   if (S.menu === 'model') {
@@ -1459,7 +1461,7 @@ document.addEventListener('keydown', e => {
 });
 
 document.addEventListener('click', async e => {
-  const t = e.target.closest('[data-set-style],[data-train-length],[data-train-pick],[data-train-go],[data-train-again],[data-use-style],[data-style-del],[data-move-pick],[data-move-to],[data-ask],[data-move-ollama],[data-move-go],[data-move-cancel],[data-go],[data-menu],[data-model],[data-image-model],[data-cut-install],[data-up-install],[data-noreply],[data-vq],[data-size],[data-count],[data-strength],[data-set-project],[data-toggle-skill],[data-chat],[data-del],[data-act],[data-zoom],[data-unpin],[data-ratio],[data-vp],[data-setting],[data-task],[data-pull],[data-cancel],[data-url],[data-folder],[data-main-model],[data-main-image],[data-ollama-del],[data-ollama-start],[data-install-images],[data-new-project],[data-open-project],[data-save-project],[data-del-project],[data-new-in],[data-new-skill],[data-edit],[data-save-skill],[data-reset-skill],[data-del-skill],[data-skill-default],.zoom,#send,#attach');
+  const t = e.target.closest('[data-set-style],[data-style-strength],[data-train-length],[data-train-pick],[data-train-go],[data-train-again],[data-use-style],[data-style-del],[data-move-pick],[data-move-to],[data-ask],[data-move-ollama],[data-move-go],[data-move-cancel],[data-go],[data-menu],[data-model],[data-image-model],[data-cut-install],[data-up-install],[data-noreply],[data-vq],[data-size],[data-count],[data-strength],[data-set-project],[data-toggle-skill],[data-chat],[data-del],[data-act],[data-zoom],[data-unpin],[data-ratio],[data-vp],[data-setting],[data-task],[data-pull],[data-cancel],[data-url],[data-folder],[data-main-model],[data-main-image],[data-ollama-del],[data-ollama-start],[data-install-images],[data-new-project],[data-open-project],[data-save-project],[data-del-project],[data-new-in],[data-new-skill],[data-edit],[data-save-skill],[data-reset-skill],[data-del-skill],[data-skill-default],.zoom,#send,#attach');
   if (S.menu && !e.target.closest('.menu') && !(t && t.dataset.menu)) { S.menu = null; renderUnder(); }
   if (!t) return;
   const d = t.dataset;
@@ -1513,6 +1515,10 @@ document.addEventListener('click', async e => {
     const m = S.move; if (!m || !m.target) return;
     S.move = null; S.wasMoving = true;
     return startTask({kind: 'move_models', path: m.target, ollama: m.ollama});
+  }
+  if (d.styleStrength !== undefined) {
+    S.st.settings = await post('/api/settings', {style_strength: +d.styleStrength});
+    return renderUnder();
   }
   if (d.setStyle !== undefined) {
     S.menu = null;
