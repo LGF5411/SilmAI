@@ -136,7 +136,7 @@ def place(obj_rgba, bg_path, out_path, height=0.64, width=0.62, layer_path=None,
             obj = obj.resize((max(1, round(obj.width * k2)), max(1, round(obj.height * k2))), Image.LANCZOS)
     cx = {"right": 0.72, "left": 0.28}.get(side, 0.5)
     x = min(max(0, round(bg.width * cx - obj.width / 2)), bg.width - obj.width)
-    y = (bg.height - obj.height) // 2
+    y = round((bg.height - obj.height) * 0.4)  # чуть выше середины: под предметом нужно место для опоры
     blur = max(6, bg.height // 28)
     shadow = Image.new("RGBA", bg.size, (0, 0, 0, 0))
     mask = obj.getchannel("A").point(lambda v: int(v * 0.38))
@@ -150,18 +150,41 @@ def place(obj_rgba, bg_path, out_path, height=0.64, width=0.62, layer_path=None,
         layer.save(layer_path, "PNG")
 
 
+def support_zone(alpha):
+    """Зона, которую движок перерисовывает вокруг вставленного предмета: узкая кайма по контуру (свет, край)
+    и большое поле под ним и по бокам снизу — там появляется опора (пень, стол) и тень."""
+    import numpy as np
+    from PIL import Image, ImageDraw, ImageFilter
+
+    a = np.asarray(alpha)
+    ys, xs = np.where(a > 24)
+    if not len(xs):
+        return None
+    x0, x1, y0, y1 = int(xs.min()), int(xs.max()), int(ys.min()), int(ys.max())
+    ow, oh = x1 - x0 + 1, y1 - y0 + 1
+    rim = max(6, min(oh // 16, 24))
+    zone = alpha.point(lambda v: 255 if v > 24 else 0).filter(ImageFilter.MaxFilter(2 * rim + 1))
+    side, down = round(ow * 0.45), round(oh * 0.75)
+    ImageDraw.Draw(zone).rectangle((x0 - side, y1 - round(oh * 0.14), x1 + side, min(alpha.height, y1 + down)), fill=255)
+    return zone
+
+
 def blend_mask(layer_path, out_path, size):
-    """Маска для движка: белое — дорисовывать (всё вокруг предмета), чёрное — сам предмет (чуть внутрь от края)."""
-    from PIL import Image, ImageFilter
+    """Маска для движка: белое — дорисовывать (зона под предметом и кайма вокруг), чёрное — не трогать
+    (сам предмет, чуть внутрь от края, и весь дальний фон)."""
+    from PIL import Image, ImageChops, ImageFilter
     with Image.open(layer_path) as l:
         a = l.getchannel("A").resize(size, Image.LANCZOS)
+    zone = support_zone(a)
+    if zone is None:
+        raise RuntimeError("на слое нет предмета")
     inner = a.point(lambda v: 255 if v > 128 else 0).filter(ImageFilter.MinFilter(5))
-    inner.point(lambda v: 255 - v).save(out_path, "PNG")
+    ImageChops.subtract(zone, inner).save(out_path, "PNG")
 
 
-def blend(composite_path, harmonized_path, layer_path, out_path, relight=0.6):
+def blend(composite_path, harmonized_path, layer_path, out_path, relight=0.3):
     """«Вписывание»: предмет остаётся своими пикселями (текст и этикетка не меняются), а из перерисованной
-    движком версии берётся только (1) зона вокруг предмета — тень, контакт с поверхностью, отсветы; (2) общий свет
+    движком версии берётся (1) зона под предметом и вокруг — опора, тень, контакт с поверхностью; (2) общий свет
     и оттенок на самом предмете — крупными пятнами, без мелких деталей. Дальний фон остаётся исходным."""
     import numpy as np
     from PIL import Image, ImageFilter
@@ -170,26 +193,23 @@ def blend(composite_path, harmonized_path, layer_path, out_path, relight=0.6):
         comp, layer = c.convert("RGB"), l.convert("RGBA")
         harm = h.convert("RGB").resize(comp.size, Image.LANCZOS)
     alpha = layer.getchannel("A")
-    a = np.asarray(alpha, np.float32) / 255
-    ys, xs = np.where(a > 0.1)
-    if not len(xs):
+    zone = support_zone(alpha)
+    if zone is None:
         comp.save(out_path, "PNG")
         return
+    a = np.asarray(alpha, np.float32) / 255
+    ys = np.where(a > 0.1)[0]
     oh = int(ys.max() - ys.min()) + 1
     C, H = np.asarray(comp, np.float32), np.asarray(harm, np.float32)
-    # 1) вокруг предмета: широкая мягкая зона, сильнее вниз — туда падает тень
-    r = max(12, oh // 3)
-    zone = alpha.point(lambda v: 255 if v > 24 else 0).filter(ImageFilter.MaxFilter(2 * min(r // 2, 60) + 1))
-    shifted = Image.new("L", zone.size, 0)
-    shifted.paste(zone, (0, r // 3))
-    zone = Image.composite(Image.new("L", zone.size, 255), zone, shifted)
-    z = np.asarray(zone.filter(ImageFilter.GaussianBlur(r / 2)), np.float32)[..., None] / 255
+    # 1) зона: чуть шире маски движка и с мягким краем — шов уходит в то, что движок оставил как было
+    f = max(4, oh // 40)
+    z = np.asarray(zone.filter(ImageFilter.MaxFilter(2 * f + 1)).filter(ImageFilter.GaussianBlur(f)), np.float32)[..., None] / 255
     out = C * (1 - z) + H * z
     # 2) сам предмет: его пиксели + сдвиг света крупными пятнами
     rad = max(8, oh // 10)
     low = lambda im: np.asarray(im.filter(ImageFilter.GaussianBlur(rad)), np.float32)  # noqa: E731
     obj = np.asarray(layer.convert("RGB"), np.float32)
-    shift = np.clip((low(harm) - low(comp)) * relight, -60, 60)
+    shift = np.clip((low(harm) - low(comp)) * relight, -40, 40)
     lit = np.clip(obj + shift, 0, 255)
     core = np.asarray(alpha.filter(ImageFilter.MinFilter(3)), np.float32)[..., None] / 255  # край — из дорисованного
     out = out * (1 - core) + lit * core

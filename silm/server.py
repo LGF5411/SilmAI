@@ -686,13 +686,25 @@ Answer with the instruction only: no quotes, no explanations, no line breaks."""
 SCENE = """
 
 IMPORTANT — the main object comes from the user's own photo and will be pasted, unchanged, in the centre of the picture afterwards.
-Describe ONLY the scene behind and around it: place, landscape, sky, light, colours, mood, style. Never mention the object itself or any similar object (no phone, product, device, bottle or box), no people holding things, no frames or screens. Ask for calm, uncluttered space in the centre of the frame and a clear horizon or depth behind it."""
+Describe ONLY the scene behind and around it: place, landscape, sky, light, colours, mood, style. Never mention the object itself or any similar object (no phone, product, device, bottle, jar or box), no people holding things, no frames or screens. Ask for calm, uncluttered space in the centre of the frame, open ground or an empty surface in its lower half, and depth behind it.
+Do NOT describe the thing the object stands on (stump, table, rock, shelf…) in the scene — it is drawn later, exactly under the object.
+After the description add one more line that starts with "SURFACE:" and names, in English and in at most 14 words, what the object stands on, taken from the request ("на пеньке" → "SURFACE: a weathered mossy tree stump with a flat top"). If the request names nothing, choose what is natural for the place (forest floor with moss, a wooden table, wet sand…)."""
 
 
-# «Вписывание» предмета в сцену: второй проход движка по готовой вставке — только вокруг предмета (маска).
-BLEND = (", with a real object standing in the centre of the frame, a soft natural contact shadow under it, "
-         "the surface, light and reflections around it matching the scene")
-BLEND_STRENGTH = 0.45
+# «Вписывание» предмета в сцену: второй проход движка по готовой вставке — только зона под предметом и вокруг него
+# (маска); движок дорисовывает опору (пень, стол), на которой предмет стоит, тень и свет. Сам предмет не трогается.
+BLEND = ("A photograph of {surface}, seen from the side at eye level, something stands firmly on top of it "
+         "and casts a soft natural contact shadow, matching light. Around it: {scene}")
+BLEND_STRENGTH = 0.9
+SURFACE = re.compile(r"(?im)^\s*\**SURFACE\**\s*:\s*(.+?)\s*$")
+
+
+def split_surface(text):
+    """Ответ Дизайнера для сцены → (описание фона, на чём стоит предмет)."""
+    m = SURFACE.search(text or "")
+    surface = m.group(1).strip(' ."*')[:140] if m else ""
+    scene = " ".join(SURFACE.sub("", text or "").split())
+    return scene, surface or "the natural ground of this place"
 
 
 # Слова, от которых фото превращается в рендер: Дизайнер иногда пишет их вопреки правилам — убираем сами,
@@ -768,6 +780,8 @@ def translate(text, cfg, prev=None, scene=False, edit=False):
     out = re.sub(r"(?is)^.*?</think>", "", out).strip()
     if not out:
         raise RuntimeError("пустой ответ")
+    if scene:
+        return out[:1100]
     return out.splitlines()[0][:900] if len(out) > 900 else out
 
 
@@ -870,6 +884,9 @@ def api_image():
                 log.exception("Не вырезался предмет")
                 yield line(t="error", d=f"Не получилось вырезать предмет: {e}")
                 return
+        surface = ""
+        if scene:  # «SURFACE: …» — на чём стоит предмет; в описание фона не идёт, нужно второму проходу
+            final, surface = split_surface(final)
         final = photo_prompt(final, prompt, edit=edit is not None)
         if want_cut and not ("plain" in final.lower() and "background" in final.lower()):
             final = final.rstrip(" .,") + ", isolated on a plain light grey seamless studio background"
@@ -913,10 +930,10 @@ def api_image():
                             cutout.place(obj, f, f, layer_path=layer, side=side_of(prompt))
                             if cfg.get("scene_blend", True):
                                 try:
-                                    events.put({"t": "status", "d": "Вписываю предмет: тень и свет вокруг…"})
+                                    events.put({"t": "status", "d": "Вписываю предмет: рисую под ним опору и тень…"})
                                     mask, harm = paths.TMP / f"mask-{fn}", paths.TMP / f"harm-{fn}"
                                     cutout.blend_mask(layer, mask, gen_wh)
-                                    images.generate(mid, final.rstrip(" .,") + placed(BLEND, side_of(prompt)), ratio, harm, events.put, IMAGE_CANCEL,
+                                    images.generate(mid, BLEND.format(surface=surface, scene=final.rstrip(" .,")), ratio, harm, events.put, IMAGE_CANCEL,
                                                     info["seed"] + i, negative=images.PHOTO_NEGATIVE, size=gen_wh,
                                                     init=f, strength=BLEND_STRENGTH, mask=mask, lora=lora)
                                     cutout.blend(f, harm, layer, f)
@@ -974,7 +991,8 @@ def api_image():
                     extra["cut_error"] = str(e)
             elif want_cut:
                 extra["cut_need"] = True
-            yield line(t="done", name=files[0], names=files, prompt=final, **info, **extra)
+            yield line(t="done", name=files[0], names=files, prompt=final + (f"\nSURFACE: {surface}" if scene and surface else ""),
+                       **info, **extra)
 
     return stream(gen())
 
