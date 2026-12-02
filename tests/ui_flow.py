@@ -268,7 +268,11 @@ with sync_playwright() as p:
     pg.fill("#input", "Ёлка парит по центру, сзади природа")
     pg.keyboard.press("Enter")
     pg.wait_for_function(f"document.querySelectorAll('.msg.ai').length > {n_ai} && !S.busy", timeout=90000)
-    args = json.loads([l for l in open("/tmp/fake-sd-args.log", encoding="utf-8").read().splitlines() if l.startswith("[")][-1])
+    calls = [json.loads(l) for l in open("/tmp/fake-sd-args.log", encoding="utf-8").read().splitlines() if l.startswith("[")]
+    args, blend = calls[-2], calls[-1]  # фон без образца, потом «вписывание» по готовой вставке
+    ok("вписывание: второй проход по вставке с маской и силой 0.45",
+       "-i" in blend and "--mask" in blend and blend[blend.index("--strength") + 1] == "0.45"
+       and pg.evaluate("(ms => ms[ms.length - 1].blended === true)(S.chat.messages)"))
     name = pg.get_attribute(".msg.ai >> nth=-1 >> img.result", "src").split("/")[-1]
     with _I.open(f"{HOME}/files/{name}") as im:
         px = im.convert("RGB").getpixel((800, 330))

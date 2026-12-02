@@ -10,6 +10,7 @@ DEFAULTS = {
     "image_style": "",
     "think": True,
     "translate": True,
+    "scene_blend": True,
     "context_tokens": 16384,
 }
 PROMPT_NAMES = ("designer", "critique", "image", "check")

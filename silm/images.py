@@ -359,7 +359,7 @@ def upscale(src, dst, timeout=600):
 
 
 def generate(mid, prompt, ratio, out, on_event, cancel, seed=None, negative=NEGATIVE, size=None, count=1,
-             init=None, strength="mid", refs=(), steps=None, extra=(), lora=None):
+             init=None, strength="mid", refs=(), steps=None, extra=(), lora=None, mask=None):
     exe = paths.ENGINE / EXE_NAME
     if not exe.exists():
         raise RuntimeError("Движок картинок не установлен — откройте настройки")
@@ -372,7 +372,9 @@ def generate(mid, prompt, ratio, out, on_event, cancel, seed=None, negative=NEGA
         fit_exact(init, init_tmp, w, h)
         args = [*args, "-i", str(init_tmp)]
         if p.get("kind") != "video":  # у видео образец — первый кадр, без «силы»
-            args += ["--strength", str(STRENGTH.get(strength, 0.65))]
+            args += ["--strength", str(strength if isinstance(strength, float) else STRENGTH.get(strength, 0.65))]
+        if mask:
+            args += ["--mask", str(mask)]
     for r in refs:  # картинка, которую правим (модели правки: FLUX.2 klein)
         args = [*args, "-r", str(r)]
     if count > 1:

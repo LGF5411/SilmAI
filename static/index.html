@@ -1013,6 +1013,7 @@ function renderModels() {
     + `<div class="facts"><span>${ico('disk')}${size(up.size)}</span><span>${ico('chip')}видеокарта</span></div></div>`
     + `<div class="acts">${up.installed || urun ? '' : `<button class="btn" data-task='{"kind":"upscaler"}'>${ico('dl')}Скачать</button>`}</div>${taskHtml(tu)}</div>`;
   h += optHtml('translate', 'Переводить русские описания', 'Модель картинок понимает английский. Дизайнер переведёт описание и сразу освободит видеопамять.') + `</div>`;
+  h += `<div class="sec"><h2>${ico('img')}Предмет в сцене</h2>` + optHtml('scene_blend', 'Вписывать предмет в сцену', 'После вставки вашего предмета модель дорисовывает тень, поверхность и свет вокруг него. Сам предмет, этикетка и текст остаются с вашего фото. Картинка рисуется примерно вдвое дольше.') + `</div>`;
   h += trainHtml();
   h += `<div class="sec"><h2>${ico('book')}Примеры для Дизайнера</h2><p class="lead">«В обучение» под ответом Дизайнера сохраняет пример: запрос, скриншот и правильный ответ — его можно поправить. Из этих примеров дообучим модель на ваш вкус.</p>`
     + `<div class="row">${ico('doc')}<div class="what"><b>Сохранено примеров: ${st.dataset}</b><p>${st.dataset >= 300 ? 'Хватит для первого дообучения.' : `Для первого дообучения нужно 300–500 — осталось ${Math.max(0, 300 - st.dataset)}.`}</p></div><div class="acts"><button class="btn quiet" data-folder="dataset">${ico('folder')}Открыть папку</button></div></div></div>`;
@@ -1342,6 +1343,7 @@ async function sendImage(text, opts = {}) {
         if (p.cut) { a.cut = p.cut; a.view = 'cut'; }
         if (p.soft) a.soft = true;
         if (p.edited) { a.editOf = edit; a.scene = false; a.init = null; a.size = null; }
+        if (p.blended) a.blended = true;
         if (p.edit_need) a.editNeed = true;
         (p.names || []).slice(1).forEach((n, k) => c.messages.push({...a, images: [n], seed: p.seed + k + 1,
           ...(p.cuts ? {cut: p.cuts[k + 1], view: 'cut'} : {})}));

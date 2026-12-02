@@ -689,6 +689,12 @@ IMPORTANT — the main object comes from the user's own photo and will be pasted
 Describe ONLY the scene behind and around it: place, landscape, sky, light, colours, mood, style. Never mention the object itself or any similar object (no phone, product, device, bottle or box), no people holding things, no frames or screens. Ask for calm, uncluttered space in the centre of the frame and a clear horizon or depth behind it."""
 
 
+# «Вписывание» предмета в сцену: второй проход движка по готовой вставке — только вокруг предмета (маска).
+BLEND = (", with a real object standing in the centre of the frame, a soft natural contact shadow under it, "
+         "the surface, light and reflections around it matching the scene")
+BLEND_STRENGTH = 0.45
+
+
 # Слова, от которых фото превращается в рендер: Дизайнер иногда пишет их вопреки правилам — убираем сами,
 # если человек не просил 3D, иллюстрацию или другой не фото-стиль.
 STYLE_ASKED = re.compile(r"3\s*[dд]\b|рендер|визуализац|иллюстрац|рисун[ок]|мульт|аниме|акварел|маслом|эскиз|скетч|вектор|изометр|пиксель-арт|"
@@ -872,6 +878,7 @@ def api_image():
                                            size=images.gen_size(*target) if target else None, count=count,
                                            init=None if scene else init, strength=strength,
                                            refs=[edit] if edit is not None else (), lora=lora)
+                    gen_wh = (info["width"], info["height"])
                     if target:
                         big = target[0] > info["width"] or target[1] > info["height"]
                         for i, fn in enumerate(info["files"]):
@@ -888,8 +895,27 @@ def api_image():
                         info["width"], info["height"] = target
                     if obj is not None:
                         events.put({"t": "status", "d": "Ставлю ваш предмет в сцену…"})
-                        for fn in info["files"]:
-                            cutout.place(obj, paths.FILES / fn, paths.FILES / fn)
+                        for i, fn in enumerate(info["files"]):
+                            f, layer = paths.FILES / fn, paths.TMP / f"layer-{fn}"
+                            cutout.place(obj, f, f, layer_path=layer)
+                            if cfg.get("scene_blend", True):
+                                try:
+                                    events.put({"t": "status", "d": "Вписываю предмет: тень и свет вокруг…"})
+                                    mask, harm = paths.TMP / f"mask-{fn}", paths.TMP / f"harm-{fn}"
+                                    cutout.blend_mask(layer, mask, gen_wh)
+                                    images.generate(mid, final.rstrip(" .,") + BLEND, ratio, harm, events.put, IMAGE_CANCEL,
+                                                    info["seed"] + i, negative=images.PHOTO_NEGATIVE, size=gen_wh,
+                                                    init=f, strength=BLEND_STRENGTH, mask=mask, lora=lora)
+                                    cutout.blend(f, harm, layer, f)
+                                    info["blended"] = True
+                                    for t in (mask, harm):
+                                        t.unlink(missing_ok=True)
+                                except tasks.Cancelled:
+                                    raise
+                                except Exception as e:  # noqa: BLE001 — без вписывания остаётся обычная вставка
+                                    log.exception("Вписывание не вышло")
+                                    events.put({"t": "status", "d": f"Вписать не получилось ({str(e)[:80]}) — оставляю простую вставку"})
+                            layer.unlink(missing_ok=True)
                         info["scene"] = True
                     if edit is not None:
                         info["edited"] = True
