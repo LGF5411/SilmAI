@@ -182,7 +182,7 @@ def blend_mask(layer_path, out_path, size):
     ImageChops.subtract(zone, inner).save(out_path, "PNG")
 
 
-def blend(composite_path, harmonized_path, layer_path, out_path, relight=0.3):
+def blend(composite_path, harmonized_path, layer_path, out_path, relight=0.3, whole=False):
     """«Вписывание»: предмет остаётся своими пикселями (текст и этикетка не меняются), а из перерисованной
     движком версии берётся (1) зона под предметом и вокруг — опора, тень, контакт с поверхностью; (2) общий свет
     и оттенок на самом предмете — крупными пятнами, без мелких деталей. Дальний фон остаётся исходным."""
@@ -204,7 +204,7 @@ def blend(composite_path, harmonized_path, layer_path, out_path, relight=0.3):
     # 1) зона: чуть шире маски движка и с мягким краем — шов уходит в то, что движок оставил как было
     f = max(4, oh // 40)
     z = np.asarray(zone.filter(ImageFilter.MaxFilter(2 * f + 1)).filter(ImageFilter.GaussianBlur(f)), np.float32)[..., None] / 255
-    out = C * (1 - z) + H * z
+    out = H.copy() if whole else C * (1 - z) + H * z  # whole — проход модели правки: вся сцена из него, опора не обрезается зоной
     # 2) сам предмет: его пиксели + сдвиг света крупными пятнами
     rad = max(8, oh // 10)
     low = lambda im: np.asarray(im.filter(ImageFilter.GaussianBlur(rad)), np.float32)  # noqa: E731

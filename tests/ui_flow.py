@@ -279,7 +279,7 @@ with sync_playwright() as p:
         ok("предмет в сцене: ёлка в центре баннера 1600×600, образец движку не уходит",
            im.size == (1600, 600) and "-i" not in args and px[1] > px[0] + 30 and px[1] > px[2] + 20, f"{im.size} {px}")
     sysmsg = [e for e in jget("http://127.0.0.1:18434/log") if e.get("stream") is False][-1]["system"]
-    ok("Дизайнеру сказано описывать только фон", "ONLY the scene behind" in sysmsg)
+    ok("Дизайнеру сказано описывать только фон", "ONLY the place" in sysmsg)
     time.sleep(0.3)
     pg.screenshot(path=f"{OUT}/18e-scene.png")
     n_ai = pg.locator(".msg.ai").count()

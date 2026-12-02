@@ -685,9 +685,9 @@ You may get the previous request and the description of the picture as context: 
 Answer with the instruction only: no quotes, no explanations, no line breaks."""
 SCENE = """
 
-IMPORTANT — the main object comes from the user's own photo and will be pasted, unchanged, in the centre of the picture afterwards.
-Describe ONLY the scene behind and around it: place, landscape, sky, light, colours, mood, style. Never mention the object itself or any similar object (no phone, product, device, bottle, jar or box), no people holding things, no frames or screens. Ask for calm, uncluttered space in the centre of the frame, open ground or an empty surface in its lower half, and depth behind it.
-Do NOT describe the thing the object stands on (stump, table, rock, shelf…) in the scene — it is drawn later, exactly under the object.
+IMPORTANT — the main object comes from the user's own photo and is added to the picture afterwards, together with the thing it stands on.
+Describe ONLY the place as one normal, continuous, full-frame photograph: landscape, ground, sky, light, colours, mood. Never mention the object itself or any similar object (no phone, product, device, bottle, jar or box), no people holding things, no frames or screens.
+Do NOT describe the thing the object stands on (stump, table, rock, shelf…). Do NOT write about empty space, copy space, thirds of the frame, blurred or uncluttered areas, or where anything will be placed — the image model would draw a blank panel.
 After the description add one more line that starts with "SURFACE:" and names, in English and in at most 14 words, what the object stands on, taken from the request ("на пеньке" → "SURFACE: a weathered mossy tree stump with a flat top"). If the request names nothing, choose what is natural for the place (forest floor with moss, a wooden table, wet sand…)."""
 
 
@@ -696,14 +696,33 @@ After the description add one more line that starts with "SURFACE:" and names, i
 BLEND = ("A photograph of {surface}, seen from the side at eye level, something stands firmly on top of it "
          "and casts a soft natural contact shadow, matching light. Around it: {scene}")
 BLEND_STRENGTH = 0.9
+# Если стоит SilmAI Editor — опору под предметом рисует он: понимает «поставь под предмет пень», а не гадает по маске.
+BLEND_EDIT = ("Add {surface} directly under the product in the picture so that the product stands on top of it. "
+              "Add a soft natural contact shadow under the product and match the light. The new surface belongs to the scene: "
+              "same focus, colours and ground as around it. Do not move, resize, rotate, cover or change the product. "
+              "Keep the rest of the picture unchanged. It must look like one real photograph.")
+# Фразы про «пустое место», из-за которых модель рисует отдельную размытую полосу вместо сцены
+EMPTY_SPACE = re.compile(r"(?i)[^.;,]*\b(empty space|copy space|negative space|kept open|uncluttered|third of the (?:frame|picture|image)|"
+                         r"for (?:a|the) (?:subject|object|product)|room for)\b[^.;,]*")
 SURFACE = re.compile(r"(?im)^\s*\**SURFACE\**\s*:\s*(.+?)\s*$")
+
+
+def keep_debug(src, name):
+    """Промежуточные файлы последнего «вписывания» — в папке данных debug\\, чтобы видеть, что сделал движок."""
+    try:
+        d = paths.HOME / "debug"
+        d.mkdir(exist_ok=True)
+        shutil.copyfile(src, d / name)
+    except OSError:
+        pass
 
 
 def split_surface(text):
     """Ответ Дизайнера для сцены → (описание фона, на чём стоит предмет)."""
     m = SURFACE.search(text or "")
     surface = m.group(1).strip(' ."*')[:140] if m else ""
-    scene = " ".join(SURFACE.sub("", text or "").split())
+    scene = " ".join(EMPTY_SPACE.sub(" ", SURFACE.sub("", text or "")).split())
+    scene = re.sub(r"\s*([,.;])(?:\s*[,.;])+", r"\1", scene).strip(" ,;")
     return scene, surface or "the natural ground of this place"
 
 
@@ -933,10 +952,22 @@ def api_image():
                                     events.put({"t": "status", "d": "Вписываю предмет: рисую под ним опору и тень…"})
                                     mask, harm = paths.TMP / f"mask-{fn}", paths.TMP / f"harm-{fn}"
                                     cutout.blend_mask(layer, mask, gen_wh)
-                                    images.generate(mid, BLEND.format(surface=surface, scene=final.rstrip(" .,")), ratio, harm, events.put, IMAGE_CANCEL,
-                                                    info["seed"] + i, negative=images.PHOTO_NEGATIVE, size=gen_wh,
-                                                    init=f, strength=BLEND_STRENGTH, mask=mask, lora=lora)
-                                    cutout.blend(f, harm, layer, f)
+                                    keep_debug(f, "1-vstavka.png")
+                                    keep_debug(mask, "2-maska.png")
+                                    if images.model_ready(images.EDITOR):
+                                        from PIL import Image
+                                        with Image.open(f) as im:
+                                            fwh = im.size
+                                        images.generate(images.EDITOR, BLEND_EDIT.format(surface=surface), ratio, harm, events.put,
+                                                        IMAGE_CANCEL, info["seed"] + i, size=images.gen_size(*fwh), refs=[f])
+                                        info["blend_by"] = "editor"
+                                    else:
+                                        images.generate(mid, BLEND.format(surface=surface, scene=final.rstrip(" .,")), ratio, harm,
+                                                        events.put, IMAGE_CANCEL, info["seed"] + i, negative=images.PHOTO_NEGATIVE,
+                                                        size=gen_wh, init=f, strength=BLEND_STRENGTH, mask=mask, lora=lora)
+                                        info["blend_by"] = "turbo"
+                                    keep_debug(harm, "3-prohod.png")
+                                    cutout.blend(f, harm, layer, f, whole=info["blend_by"] == "editor")
                                     info["blended"] = True
                                     for t in (mask, harm):
                                         t.unlink(missing_ok=True)
