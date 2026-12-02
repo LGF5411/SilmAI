@@ -733,6 +733,19 @@ def photo_prompt(text, request="", edit=False):
     return s or text
 
 
+SIDE = [("right", re.compile(r"справа|правой|праворуч|\bright\b", re.I)), ("left", re.compile(r"слева|левой|ліворуч|\bleft\b", re.I))]
+
+
+def side_of(text):
+    """«…справа на пеньке…» → right: предмет ставится в ту треть кадра."""
+    return next((name for name, rx in SIDE if rx.search(text or "")), None)
+
+
+def placed(text, side):
+    return text.replace("in the centre of the picture", f"in the {side} third of the picture").replace(
+        "in the centre of the frame", f"in the {side} third of the frame") if side else text
+
+
 def translate(text, cfg, prev=None, scene=False, edit=False):
     """Описание для модели картинок через Дизайнера (перевод, правка прошлой картинки, фон для предмета в сцене)."""
     names = [m["name"] for m in ollama.models()]
@@ -740,7 +753,7 @@ def translate(text, cfg, prev=None, scene=False, edit=False):
     if not model:
         raise RuntimeError("нет языковой модели")
     info = model_info(model)
-    system = EDIT if edit else settings.prompt("image") + (FOLLOW_UP if prev else "") + (SCENE if scene else "")
+    system = EDIT if edit else settings.prompt("image") + (FOLLOW_UP if prev else "") + (placed(SCENE, side_of(text)) if scene else "")
     if prev and edit:
         text = f"The picture shows: {prev.get('prompt') or prev.get('request') or '—'}\nRequest: {text}"
     elif prev:
@@ -897,13 +910,13 @@ def api_image():
                         events.put({"t": "status", "d": "Ставлю ваш предмет в сцену…"})
                         for i, fn in enumerate(info["files"]):
                             f, layer = paths.FILES / fn, paths.TMP / f"layer-{fn}"
-                            cutout.place(obj, f, f, layer_path=layer)
+                            cutout.place(obj, f, f, layer_path=layer, side=side_of(prompt))
                             if cfg.get("scene_blend", True):
                                 try:
                                     events.put({"t": "status", "d": "Вписываю предмет: тень и свет вокруг…"})
                                     mask, harm = paths.TMP / f"mask-{fn}", paths.TMP / f"harm-{fn}"
                                     cutout.blend_mask(layer, mask, gen_wh)
-                                    images.generate(mid, final.rstrip(" .,") + BLEND, ratio, harm, events.put, IMAGE_CANCEL,
+                                    images.generate(mid, final.rstrip(" .,") + placed(BLEND, side_of(prompt)), ratio, harm, events.put, IMAGE_CANCEL,
                                                     info["seed"] + i, negative=images.PHOTO_NEGATIVE, size=gen_wh,
                                                     init=f, strength=BLEND_STRENGTH, mask=mask, lora=lora)
                                     cutout.blend(f, harm, layer, f)

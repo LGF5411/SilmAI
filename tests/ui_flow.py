@@ -345,10 +345,10 @@ with sync_playwright() as p:
     pg.wait_for_selector("[data-strength]")
     ok("в новом окне режим по умолчанию — правка", pg.evaluate("editorReady() && (() => { const k = S.strength; S.strength = 'edit'; const r = refMode(); S.strength = k; return r; })()") == "edit")
     for _ in range(5):
-        if "Править эту картинку" in pg.inner_text("[data-strength]"):
+        if "Авто: предмет в сцену" in pg.inner_text("[data-strength]"):
             break
         pg.click("[data-strength]")
-    ok("режим «Править эту картинку по словам» есть в переключателе", "Править эту картинку" in pg.inner_text("[data-strength]"))
+    ok("режим «Авто» есть в переключателе", "Авто: предмет в сцену" in pg.inner_text("[data-strength]"))
     n_ai = pg.locator(".msg.ai").count()
     pg.fill("#input", "можешь на телефон добавить глянца?")
     pg.keyboard.press("Enter")

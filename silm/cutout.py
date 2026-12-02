@@ -115,7 +115,7 @@ def cut(src, dst):
     return {"width": w, "height": h, "covered": round(covered, 3)}
 
 
-def place(obj_rgba, bg_path, out_path, height=0.64, width=0.62, layer_path=None):
+def place(obj_rgba, bg_path, out_path, height=0.64, width=0.62, layer_path=None, side=None):
     """«Предмет в сцене»: вырезанный предмет ставится по центру нарисованного фона пиксель в пиксель
     (только масштаб), под ним — мягкая тень, чтобы он «парил», а не выглядел наклейкой."""
     import numpy as np
@@ -130,7 +130,13 @@ def place(obj_rgba, bg_path, out_path, height=0.64, width=0.62, layer_path=None)
     obj = obj.crop((int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1))
     k = min(bg.height * height / obj.height, bg.width * width / obj.width)
     obj = obj.resize((max(1, round(obj.width * k)), max(1, round(obj.height * k))), Image.LANCZOS)
-    x, y = (bg.width - obj.width) // 2, (bg.height - obj.height) // 2
+    if side:  # «справа» / «слева»: предмет в своей трети кадра и не крупнее её
+        k2 = min(1.0, bg.width * 0.36 / obj.width)
+        if k2 < 1:
+            obj = obj.resize((max(1, round(obj.width * k2)), max(1, round(obj.height * k2))), Image.LANCZOS)
+    cx = {"right": 0.72, "left": 0.28}.get(side, 0.5)
+    x = min(max(0, round(bg.width * cx - obj.width / 2)), bg.width - obj.width)
+    y = (bg.height - obj.height) // 2
     blur = max(6, bg.height // 28)
     shadow = Image.new("RGBA", bg.size, (0, 0, 0, 0))
     mask = obj.getchannel("A").point(lambda v: int(v * 0.38))

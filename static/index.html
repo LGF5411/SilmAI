@@ -439,7 +439,7 @@ const post = (url, body, method = 'POST') => api(url, {method, body: body === un
 const size = n => { if (!n) return ''; const g = n / 1e9; return g >= 1 ? (g >= 10 ? Math.round(g) : g.toFixed(1)).toString().replace('.', ',') + ' ГБ' : Math.max(1, Math.round(n / 1e6)) + ' МБ'; };
 const plural = (n, a, b, c) => { const m = n % 10, h = n % 100; return m === 1 && h !== 11 ? a : m >= 2 && m <= 4 && (h < 12 || h > 14) ? b : c; };
 const RATIO_ICON = {'1:1': [11, 11], '3:2': [14, 9], '2:3': [9, 14], '16:9': [15, 8], '9:16': [8, 15]};
-const STRENGTH = {edit: 'Править эту картинку по словам', scene: 'Предмет не менять, рисовать фон', close: 'Перерисовать близко к образцу', mid: 'Перерисовать по образцу', free: 'Свободно по мотивам образца'};
+const STRENGTH = {edit: 'Авто: предмет в сцену, а «убери/добавь/измени» — правка', scene: 'Предмет не менять, рисовать фон', close: 'Перерисовать близко к образцу', mid: 'Перерисовать по образцу', free: 'Свободно по мотивам образца'};
 const VQ = {draft: 'Черновик · 480p · 3 с · быстрее', high: 'Качество · 720p · 5 с · долго'};
 const SIZES = [['Соцсети, превью ссылки', 1200, 628], ['Instagram, пост', 1080, 1350], ['Сторис', 1080, 1920], ['Первый экран сайта', 1920, 1080], ['Баннер сайта', 1600, 600]];
 const BUILTIN = [
@@ -594,6 +594,7 @@ new ResizeObserver(() => S.chat && placeholder()).observe($('#dockIn'));
 const shown = m => (m.cut && m.view !== 'orig') ? m.cut : m.images[0];
 /* что делать с приложенной картинкой: есть модель правки — по умолчанию правим её по словам */
 const editorReady = () => !!S.st.images.models.find(x => x.id === 'klein')?.installed && S.st.images.engine.installed;
+const EDIT_WORDS = /убер|убра|удал|добав|сдела|измен|поменя|замен|перекрас|исправ|почист|сотри|стер|улучш|\b(add|remove|delete|change|replace|make|fix|erase|turn)\b/i;
 const refMode = () => S.strength === 'edit' && !editorReady() ? 'scene' : S.strength;
 function replyTarget() {
   if (!S.chat || !isImg() || S.pending.length) return null;
@@ -1317,6 +1318,8 @@ async function sendImage(text, opts = {}) {
   if (!c.title) c.title = text.slice(0, 48);
   const size = opts.size !== undefined ? opts.size : S.size;
   let init = opts.init || null, strength = opts.strength || refMode(), prev = null, edit = opts.edit || null;
+  // «Авто»: слова правки (убери, добавь, измени…) — правим саму картинку; иначе это предмет, который ставим в описанную сцену
+  if (init && strength === 'edit' && !opts.prompt_en && !EDIT_WORDS.test(text)) strength = 'scene';
   if (init && strength === 'edit' && !opts.prompt_en) { edit = init; init = null; }  // приложенную картинку правим по словам
   if (!opts.prompt_en && opts.reply != null) {  // правка выбранной (или последней) картинки
     const last = c.messages[opts.reply];
