@@ -282,13 +282,19 @@ with sync_playwright() as p:
     ok("Дизайнеру сказано описывать только фон", "ONLY the place" in sysmsg)
     time.sleep(0.3)
     pg.screenshot(path=f"{OUT}/18e-scene.png")
+    # --- «Нравится»: память вкуса и папка для обучения
+    pg.click(".msg.ai >> nth=-1 >> [data-act=like]")
+    time.sleep(0.6)
+    taste = json.load(open(f"{HOME}/taste.json", encoding="utf-8"))
+    ok("«Нравится»: запись в taste.json и копия в liked", taste[-1]["like"] is True and taste[-1]["name"] == name
+       and os.path.exists(f"{HOME}/liked/{name}") and pg.locator(".msg.ai >> nth=-1 >> [data-act=like].rated").count() == 1)
     n_ai = pg.locator(".msg.ai").count()
     pg.fill("#input", "сделай фон зимним")
     pg.keyboard.press("Enter")
     pg.wait_for_function(f"document.querySelectorAll('.msg.ai').length > {n_ai} && !S.busy", timeout=90000)
     last = [e for e in jget("http://127.0.0.1:18434/log") if e.get("stream") is False][-1]
     ok("уточнение: прошлый запрос и описание ушли Дизайнеру, предмет тот же",
-       "continuing work on an earlier picture" in last["system"] and pg.evaluate("(ms => ms[ms.length - 1].scene && ms[ms.length - 1].init === ms[ms.length - 3].init)(S.chat.messages)"))
+       "continuing work on an earlier picture" in last["system"] and "marked pictures made from these descriptions as good" in last["system"] and pg.evaluate("(ms => ms[ms.length - 1].scene && ms[ms.length - 1].init === ms[ms.length - 3].init)(S.chat.messages)"))
     ok("без модели правки — честная подсказка", pg.locator("[data-editneed]").count() >= 1)
     time.sleep(0.3)
     pg.screenshot(path=f"{OUT}/18f-edit-need.png")

@@ -777,6 +777,58 @@ def placed(text, side):
         "in the centre of the frame", f"in the {side} third of the frame") if side else text
 
 
+TASTE = paths.HOME / "taste.json"
+LIKED = paths.HOME / "liked"
+
+
+def taste_load():
+    try:
+        data = json.loads(TASTE.read_text("utf-8"))
+        return data if isinstance(data, list) else []
+    except (OSError, ValueError):
+        return []
+
+
+def taste_hint(scene=False):
+    """Память вкуса: описания картинок, которым Андрий поставил «Нравится», — образцы для Дизайнера."""
+    liked = [t for t in taste_load() if t.get("like") and t.get("prompt") and bool(t.get("scene")) == bool(scene)][-4:]
+    if not liked:
+        return ""
+    lines = "\n".join("- " + SURFACE.sub("", t["prompt"]).strip()[:320] for t in liked)
+    return ("\n\nThe user marked pictures made from these descriptions as good. Learn their taste from them — kind of light, "
+            "composition, amount of detail, colours — and write in the same spirit when it fits the new request. "
+            "Do not copy their subjects:\n" + lines)
+
+
+@app.post("/api/image/rate")
+def api_image_rate():
+    """«Нравится» / «Не то» под картинкой: запись в taste.json; понравившиеся копируются в liked\\ — материал для обучения."""
+    body = request.json or {}
+    try:
+        name = safe(body.get("name") or "")
+    except ValueError:
+        return jsonify(error="нет файла"), 400
+    like = body.get("like")  # True / False / None — снять оценку
+    data = [t for t in taste_load() if t.get("name") != name]
+    LIKED.mkdir(exist_ok=True)
+    if like is None:
+        (LIKED / name).unlink(missing_ok=True)
+    else:
+        data.append({"name": name, "like": bool(like), "prompt": str(body.get("prompt") or "")[:1200],
+                     "request": str(body.get("request") or "")[:600], "scene": bool(body.get("scene")), "at": int(time.time())})
+        src = paths.FILES / name
+        if like and src.exists():
+            shutil.copyfile(src, LIKED / name)
+            (LIKED / name).with_suffix(".txt").write_text(str(body.get("prompt") or ""), "utf-8")
+        else:
+            (LIKED / name).unlink(missing_ok=True)
+            (LIKED / name).with_suffix(".txt").unlink(missing_ok=True)
+    tmp = TASTE.with_suffix(".tmp")
+    tmp.write_text(json.dumps(data[-400:], ensure_ascii=False, indent=1), "utf-8")
+    tmp.replace(TASTE)
+    return jsonify(ok=True, liked=sum(1 for t in data if t.get("like")))
+
+
 def translate(text, cfg, prev=None, scene=False, edit=False):
     """Описание для модели картинок через Дизайнера (перевод, правка прошлой картинки, фон для предмета в сцене)."""
     names = [m["name"] for m in ollama.models()]
@@ -784,7 +836,7 @@ def translate(text, cfg, prev=None, scene=False, edit=False):
     if not model:
         raise RuntimeError("нет языковой модели")
     info = model_info(model)
-    system = EDIT if edit else settings.prompt("image") + (FOLLOW_UP if prev else "") + (placed(SCENE, side_of(text)) if scene else "")
+    system = EDIT if edit else settings.prompt("image") + (FOLLOW_UP if prev else "") + (placed(SCENE, side_of(text)) if scene else "") + taste_hint(scene)
     if prev and edit:
         text = f"The picture shows: {prev.get('prompt') or prev.get('request') or '—'}\nRequest: {text}"
     elif prev:
@@ -853,6 +905,8 @@ def api_image():
     if mid == "zimage":
         style = trainer.style(body["style"] if isinstance(body.get("style"), str) else cfg.get("image_style", ""))
     lora = {"name": style["name"], "trigger": style["trigger"], "strength": min(1.0, max(0.2, float(cfg.get("style_strength") or trainer.STRENGTH)))} if style else None
+    if scene:  # товар в сцене — всегда чистая модель: стиль делал сцену рисованной (Андрий 02.12)
+        lora = None
     IMAGE_CANCEL.clear()
 
     def gen():

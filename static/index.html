@@ -217,6 +217,7 @@ video.result{cursor:default;background:#000}
 .acts-row{display:flex;flex-wrap:wrap;gap:8px 16px;margin-top:11px;font-size:13px;color:var(--muted)}
 .acts-row button{color:inherit;display:inline-flex;align-items:center;gap:6px}
 .acts-row button:hover{color:var(--ink)}
+.acts-row button.rated{color:var(--ink);font-weight:600}
 .acts-row .done{color:var(--ok);display:inline-flex;align-items:center;gap:6px}
 .prompt-en{display:flex;gap:8px;margin-top:10px;font-size:12.5px;color:var(--muted);line-height:1.55}
 .prompt-en svg{width:14px;height:14px;margin-top:3px}
@@ -379,6 +380,8 @@ p.bad svg{width:14px;height:14px}
   <symbol id="i-doc" viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6V3ZM14 3v4h4M9 12h6M9 16h6"/></symbol>
   <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 5v14l12-7L7 5Z"/></symbol>
   <symbol id="i-pen" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16v4ZM14 6l4 4"/></symbol>
+  <symbol id="i-up" viewBox="0 0 24 24"><path d="M7 11v9H4v-9zM7 11l4-7a2 2 0 0 1 2.6 2.4L12.5 10H18a2 2 0 0 1 2 2.4l-1.2 6A2 2 0 0 1 16.8 20H7"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="M7 13V4H4v9zM7 13l4 7a2 2 0 0 0 2.6-2.4L12.5 14H18a2 2 0 0 0 2-2.4l-1.2-6A2 2 0 0 0 16.8 4H7"/></symbol>
   <symbol id="i-reply" viewBox="0 0 24 24"><path d="M9 7 4 12l5 5M4 12h10a6 6 0 0 1 6 6v1"/></symbol>
   <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13 2 4 14h7l-1 8 9-12h-7l1-8Z"/></symbol>
   <symbol id="i-scissors" viewBox="0 0 24 24"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M20 4 8.1 15.9M14.5 14.5 20 20M8.1 8.1 12 12"/></symbol>
@@ -701,7 +704,9 @@ function imageBody(m, i, last) {
       + `<div class="acts-row"><button data-act="savepng" data-name="${n}">${ico('save')}Сохранить PNG</button>${cutAct}${upAct}${chkAct}`
       + `<button data-act="again" data-m="${i}">${ico('loop')}Ещё вариант</button>`
       + `<button data-act="reply" data-m="${i}" title="Следующее сообщение будет правкой этой картинки">${ico('reply')}Ответить</button>`
-      + `<button data-act="animate" data-m="${i}" title="Сделать из картинки короткий ролик">${ico('play')}Оживить</button></div>`;
+      + `<button data-act="animate" data-m="${i}" title="Сделать из картинки короткий ролик">${ico('play')}Оживить</button>`
+      + `<button class="${m.like === true ? 'rated' : ''}" data-act="like" data-m="${i}" title="Запомнить как удачную: Дизайнер будет писать описания в этом духе, картинка пойдёт в папку для обучения">${ico('up')}Нравится</button>`
+      + `<button class="${m.like === false ? 'rated' : ''}" data-act="dislike" data-m="${i}" title="Отметить как неудачную">${ico('down')}Не то</button></div>`;
     if (m.videoNeed && !videoReady()) html += `<div class="cutneed" data-videoneed>${videoNeedHtml()}</div>`;
     if (m.editNeed && !S.st.images.models.find(x => x.id === 'klein')?.installed) html += `<div class="cutneed" data-editneed>${editNeedHtml()}</div>`;
     if (m.cutNeed && !m.cut) html += `<div class="cutneed" data-cutneed="${i}">${cutNeedHtml(i)}</div>`;
@@ -717,7 +722,7 @@ function imageBody(m, i, last) {
     const label = !p ? S.status : p.phase === 'load' ? `Загружаю модель картинок · ${pct}%` : `Рисую · шаг ${p.step} из ${p.steps}`;
     html += `<div class="gen"><div class="status"><i class="dot"></i>${esc(label || 'Готовлюсь…')}</div><div class="bar ${p ? '' : 'wait'}"><i style="width:${pct}%"></i></div></div>`;
   }
-  if (m.prompt) html += `<div class="prompt-en">${ico('globe')}<span>${esc(m.prompt)}${m.w ? ` · ${m.w}×${m.h}` : ''}${m.seed ? ` · seed ${m.seed}` : ''} <button class="tbtn" style="display:inline-flex;padding:0 4px;vertical-align:-2px" data-act="copyprompt" data-m="${i}" title="Скопировать описание">${ico('copy')}</button></span></div>`;
+  if (m.prompt) html += `<div class="prompt-en">${ico('globe')}<span>${esc(m.prompt.replace(/\s*SURFACE:\s*/, ' · стоит на: '))}${m.w ? ` · ${m.w}×${m.h}` : ''}${m.seed ? ` · seed ${m.seed}` : ''} <button class="tbtn" style="display:inline-flex;padding:0 4px;vertical-align:-2px" data-act="copyprompt" data-m="${i}" title="Скопировать описание">${ico('copy')}</button></span></div>`;
   return html;
 }
 function cutNeedHtml(i) {
@@ -1556,6 +1561,12 @@ document.addEventListener('click', async e => {
     if (S.busy) return; const m = S.chat.messages[d.m]; S.ratio = m.ratio || S.ratio; S.size = m.size || null; renderUnder();
     return sendImage(m.src || '', {prompt_en: d.act === 'fix' ? m.check.prompt : m.prompt, size: m.size || null, init: m.init, strength: m.strength, count: 1,
       edit: d.act === 'again' ? m.editOf : null});
+  }
+  if (d.act === 'like' || d.act === 'dislike') {
+    const m = S.chat.messages[d.m], want = d.act === 'like';
+    m.like = m.like === want ? null : want;  // повторное нажатие снимает оценку
+    renderMsgs(true); save();
+    return post('/api/image/rate', {name: m.images[0], like: m.like, prompt: m.prompt || '', request: m.src || '', scene: !!m.scene});
   }
   if (d.act === 'reply') { S.reply = +d.m; S.noReply = false; S.pending = []; renderComposer(); renderUnder(); return $('#input').focus(); }
   if (d.act === 'upscale') return S.busy || S.upscaling ? null : upscaleImage(+d.m);
